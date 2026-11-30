@@ -4,7 +4,9 @@
 (function () {
   var host = document.getElementById('tab-repeat'); if (!host) return;
   // The WhatsApp button opens the customer's chat with this text. Replace it with the approved wording; {name} becomes the customer's first name.
-  var WA_TEXT = 'Hi {name}, this is Jaadu Diet. Thank you for your earlier order with us. Would you like to order again? Reply here and we will help you.';
+  // Same words as the Meta template arjuna_repeat_call_confirmed (owner 2026-11-30). The link carries the tags that prove a sale came from this message.
+  var WA_LINK = 'https://jaadudiet.com/products/jaadu-diet-arjuna-heart-teas?utm_source=whatsapp&utm_medium=repeat_customer&utm_campaign=arjuna_repeat_cohort&utm_content=call_confirmed';
+  var WA_TEXT = 'Hello {name},\n\nAs discussed over the call, here\'s the direct link to order Dr. Bimal\'s Arjuna Cardio Care Tea.\n\nYou can place your order directly through our website using the link below.\n\n🛒 Place Your Order:\n' + WA_LINK + '\n\nPlease complete your order to confirm your purchase.\n\nThank you for choosing Jaadu Diet.';
   var Q = { filter: 'ready', data: null, view: 'call', range: 'today' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function get(u) { return fetch(u, { credentials: 'same-origin' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Failed'); return j; }); }); }
