@@ -1572,6 +1572,36 @@ module.exports = function mountCcRoutes(app, deps) {
       res.json({ tab, headers, start_day: ops.START_DAY, rows: rows.map(r => ({ source: r.source, cells: tab === 'delivery' ? ops.deliveryView(r.cells) : r.cells })) });
     } catch (err) { sendError(res, err); }
   });
+  // The AWBs behind the Delivery Dashboard's "went out" / delivered counts of one day (each with its order number and that day's scans).
+  app.get('/api/cc/ops/drill', async (req, res) => {
+    try {
+      if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');
+      const day = String(req.query.day || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'day must be YYYY-MM-DD');
+      const d = await require('./lib/opsSheet').drill(db, day);
+      const info = d.list.length ? await db(`SELECT awb, order_name, courier, status, raw_status, ofd_days, delivered_at, events FROM shipment_tracking WHERE awb = ANY($1)`, [d.list.map(x => x.awb)]) : [];
+      const by = new Map(info.map(r => [r.awb, r]));
+      const ist = (t) => new Date(new Date(t).getTime() + 19800000).toISOString().slice(0, 16).replace('T', ' ');
+      res.json({ day, as_of: d.as_of, rows: d.list.map(x => { const r = by.get(x.awb) || {};
+        return { ...x, order: String(r.order_name || '').replace(/^#/, ''), courier: r.courier || '', status_now: r.status || '', ofd_days: r.ofd_days || [],
+          scans_that_day: (r.events || []).filter(e => e.at && ist(e.at).slice(0, 10) === day).map(e => ist(e.at).slice(11) + ' ' + (e.status || '-') + ' | ' + e.text) }; }) });
+    } catch (err) { sendError(res, err); }
+  });
+  // One AWB asked LIVE from Shiprocket: every raw scan, how the CRM reads each scan, and what the CRM has stored. For checking the numbers by hand.
+  app.get('/api/cc/ops/verify', async (req, res) => {
+    try {
+      if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');
+      const awb = String(req.query.awb || '').trim();
+      if (!/^[A-Za-z0-9-]{4,40}$/.test(awb)) throw new HttpError(400, 'Bad AWB');
+      if (!app.locals.shipTrackLive) throw new HttpError(503, 'Shiprocket is not set up on this server');
+      const st = require('./lib/shipTrack'), json = await app.locals.shipTrackLive(awb);
+      const td = json && (json.tracking_data || (json[Object.keys(json)[0]] || {}).tracking_data) || {};
+      const scans = (td.shipment_track_activities || []).map(a => ({ date: a.date, activity: a.activity || a.status || '', sr_label: a['sr-status-label'] || '', location: a.location || '', crm_reads_as: st.scanStatus(a) }));
+      const stored = (await db(`SELECT status, ofd_days, delivered_at, checked_at FROM shipment_tracking WHERE awb = $1`, [awb]))[0] || null;
+      const p = st.parse(json);
+      res.json({ awb, current_status: ((td.shipment_track || [])[0] || {}).current_status || '', live_parse: { status: p.status, ofd_days: p.ofd_days, delivered_at: p.delivered_at }, stored, scans });
+    } catch (err) { sendError(res, err); }
+  });
   app.get('/api/cc/ledger', async (req, res) => {
     try {
       if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');

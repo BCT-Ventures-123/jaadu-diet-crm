@@ -959,6 +959,7 @@ if (process.env.SHIPROCKET_EMAIL) {
   // Shipment tracker for Zenjeevani Daily Ops (lib/shipTrackDb.js): every minute it asks Shiprocket about the shipments not finished yet and keeps every scan.
   // Writes only its own table. SHIP_TRACK=off stops it.
   const stDb = require('./lib/shipTrackDb');
+  app.locals.shipTrackLive = (awb) => shiprocket.apiGet('/courier/track/awb/' + encodeURIComponent(awb), 20000);   // used by /api/cc/ops/verify (checking by hand)
   let stBusy = false, stReady = false, stSeededAt = 0;
   const shipTrackTick = async () => {
     const s = stDb.settings();
