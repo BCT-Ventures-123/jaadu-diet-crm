@@ -107,12 +107,13 @@
     var def = key === 'call_back' ? istLocalInput(new Date(Date.now() + 3600e3)) : '';
     m.innerHTML = '<div class="rp-box"><h3>' + esc(d.label) + ' · ' + esc(el.getAttribute('data-name')) + '</h3>' +
       (d.needsOrder ? '<label>Order number (required)</label><input id="rpOrder" placeholder="#12345">' : '') +
+      (d.needsReason ? '<label>Why is the customer not interested? (required)</label><select id="rpWhy" class="rp-sel"><option value="">Choose the main reason…</option>' + (Q.data.reasons || []).map(function (r) { return '<option value="' + esc(r.key) + '">' + esc(r.label) + '</option>'; }).join('') + '</select>' : '') +
       (d.needsTime ? '<label>Call back at (required)</label><input id="rpWhen" type="datetime-local" value="' + def + '">' : (d.followup ? '<label>Next follow-up (leave empty for the default)</label><input id="rpWhen" type="datetime-local">' : '')) +
       '<label>Note</label><textarea id="rpNote" rows="3" placeholder="What the customer said"></textarea><div class="row"><button type="button" id="rpNo">Cancel</button><button type="button" class="go" id="rpYes">Save</button></div><div class="rp-warn" id="rpErr" style="display:none;margin-top:10px"></div></div>';
     document.body.appendChild(m);
     m.querySelector('#rpNo').onclick = function () { m.remove(); };
     m.querySelector('#rpYes').onclick = function () {
-      var w = m.querySelector('#rpWhen'), body = { disposition: key, notes: m.querySelector('#rpNote').value, order_no: m.querySelector('#rpOrder') ? m.querySelector('#rpOrder').value : '' };
+      var w = m.querySelector('#rpWhen'), body = { disposition: key, notes: m.querySelector('#rpNote').value, order_no: m.querySelector('#rpOrder') ? m.querySelector('#rpOrder').value : '', reason: m.querySelector('#rpWhy') ? m.querySelector('#rpWhy').value : '' };
       if (w && w.value) body.callback_at = new Date(w.value + ':00+05:30').toISOString();
       post('/api/cc/repeat/' + id + '/call', body).then(function () { m.remove(); load(); }).catch(function (e) { var er = m.querySelector('#rpErr'); er.textContent = e.message; er.style.display = ''; });
     };
@@ -122,9 +123,15 @@
   var RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['3d', 'Last 3 days'], ['7d', 'Last 7 days'], ['month', 'This month']];
   function dayStr(offset) { return new Date(Date.now() + 19800000 - offset * 86400000).toISOString().slice(0, 10); }
   function rangeDates() { var t = dayStr(0); return Q.range === 'today' ? [t, t] : Q.range === 'yesterday' ? [dayStr(1), dayStr(1)] : Q.range === '3d' ? [dayStr(2), t] : Q.range === '7d' ? [dayStr(6), t] : [t.slice(0, 8) + '01', t]; }
+  var GROUPS = [['interested', 'Interested'], ['p2p', 'Promise to pay (P2P)'], ['wfc', 'Waiting for confirmation (WFC)'], ['call_back', 'Call back'], ['not_interested', 'Not interested'], ['sale_done', 'Sale done']];
+  var css2 = document.createElement('style');
+  css2.textContent = '.rp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:0 0 14px}.rp-tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px}.rp-tile b{display:block;font:800 24px Inter,sans-serif}.rp-tile span{font:600 12px Inter,sans-serif;color:var(--muted)}' +
+    '.rp-acts{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.rp-acts button{border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:8px;padding:9px 14px;font:700 13px Inter,sans-serif;cursor:pointer}.rp-acts button.wa{background:#25d366;color:#04371a;border-color:#25d366}' +
+    '.rp-say{margin:0 0 14px}.rp-say .it{border-bottom:1px solid var(--border);padding:7px 0;font-size:13px;line-height:1.45}.rp-say .it b{font-weight:700}.rp-say .it i{color:var(--muted);font-style:normal}.rp-say .nn{color:var(--muted)}';
+  document.head.appendChild(css2);
   function loadReport() {
     var r = rangeDates();
-    get('/api/cc/repeat/report?from=' + r[0] + '&to=' + r[1]).then(function (R) { drawReport(R); }).catch(function (e) { rep.innerHTML = '<div class="rp-warn">' + esc(e.message) + '</div>'; });
+    get('/api/cc/repeat/report?from=' + r[0] + '&to=' + r[1]).then(function (R) { Q.rep = R; drawReport(R); }).catch(function (e) { rep.innerHTML = '<div class="rp-warn">' + esc(e.message) + '</div>'; });
   }
   function pct(v) { return v == null ? '—' : v + '%'; }
   function drawReport(R) {
@@ -134,11 +141,95 @@
     var days = R.days.map(function (d) { return line(d, esc(d.day)); }).join('') + (R.days.length > 1 ? line(R.totals, 'All these days', 'tot') : '');
     var pool = R.pool.map(function (p) { return '<tr><td>' + esc(monLabel(p.acq_month)) + '</td><td>' + p.customers + '</td><td>' + p.never_called + '</td><td>' + p.closed + '</td><td>' + p.sales + '</td></tr>'; }).join('');
     var q = R.queue || {};
-    rep.innerHTML = '<div class="rp-chips">' + btns + '</div><div class="rp-note">Connected means the customer spoke to Aman (interested, P2P, WFC, call back, not interested or sale). Connectivity = connected calls ÷ all calls. Sales verified = the customer\'s phone has a real order in the CRM after the sale call.</div>' +
+    rep.innerHTML = '<div class="rp-chips">' + btns + '</div><div class="rp-acts"><button type="button" class="wa" data-a="share">Send report as image (WhatsApp)</button><button type="button" data-a="img">Download image</button><button type="button" data-a="xls">Download Excel</button><span id="rpActMsg" class="rp-note" style="align-self:center;margin:0"></span></div>' + storyHtml(R) + '<div class="rp-note">Connected means the customer spoke to Aman (interested, P2P, WFC, call back, not interested or sale). Connectivity = connected calls ÷ all calls. Sales verified = the customer\'s phone has a real order in the CRM after the sale call.</div>' +
       '<table class="rp-tbl"><thead><tr>' + head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + (days || '<tr><td colspan="14">No calls in these dates.</td></tr>') + '</tbody></table>' +
       '<div class="rp-h">Follow-ups and leads right now</div><table class="rp-tbl"><tbody><tr><td>Follow-ups due now</td><td>' + (q.callbacks || 0) + '</td></tr><tr><td>Follow-ups overdue more than 24 hours</td><td>' + (R.followups_overdue_24h || 0) + '</td></tr><tr><td>Retries due (DNP, switched off, not reachable)</td><td>' + (q.retry || 0) + '</td></tr><tr><td>Fresh leads released today and not yet called (daily limit ' + ((R.daily || {}).limit || 0) + ', first calls made today ' + ((R.daily || {}).used_today || 0) + ')</td><td>' + (q.fresh || 0) + '</td></tr><tr><td>Fresh customers waiting for later days</td><td>' + ((R.daily || {}).waiting_for_later_days || 0) + '</td></tr></tbody></table>' +
       '<div class="rp-h">The customer pool by month of first purchase</div><table class="rp-tbl"><thead><tr><th>Month</th><th>Customers</th><th>Never called</th><th>Closed</th><th>Sales</th></tr></thead><tbody>' + pool + '</tbody></table>';
   }
+  // The story: customers (not calls) reached, then what each group said. Counts are customers by their last outcome in the dates.
+  function storyHtml(R) {
+    var s = R.story || {}, o = s.outcomes || {}, pctC = s.contacted ? Math.round(s.connected * 100 / s.contacted) : 0;
+    var tile = function (n, l) { return '<div class="rp-tile"><b>' + n + '</b><span>' + esc(l) + '</span></div>'; };
+    var h = '<div class="rp-h">The story: ' + esc(R.from === R.to ? R.from : R.from + ' to ' + R.to) + '</div><div class="rp-tiles">' + tile(s.contacted || 0, 'Customers contacted') + tile((s.connected || 0) + ' (' + pctC + '%)', 'Connected') + tile(s.not_connected || 0, 'Not connected') +
+      GROUPS.map(function (g) { return tile(o[g[0]] || 0, g[1]); }).join('') + '</div>';
+    if (s.connected_without_note) h += '<div class="rp-warn">' + s.connected_without_note + ' connected customers have no note. Ask Aman to write what the customer said.</div>';
+    var why = (s.reasons || []).filter(function (x) { return x.n > 0; });
+    if (why.length) h += '<div class="rp-h">Why customers are not interested</div><table class="rp-tbl"><tbody>' + why.map(function (x) { return '<tr><td>' + esc(x.label) + '</td><td>' + x.n + '</td></tr>'; }).join('') + '</tbody></table>';
+    GROUPS.forEach(function (g) {
+      var list = (s.groups || {})[g[0]] || []; if (!list.length) return;
+      h += '<div class="rp-h">' + esc(g[1]) + ' · what they said (' + list.length + ')</div><div class="rp-say">' + list.map(function (c) {
+        return '<div class="it"><b>' + esc(c.name || 'Customer') + '</b> <i>' + esc(monLabel(c.acq_month)) + ' · ' + esc(c.phone10) + ' · ' + esc(when(c.called_at)) + (c.agent ? ' · ' + esc(c.agent) : '') + '</i><br>' + (c.reason ? '<b>Reason:</b> ' + esc(c.reason) + (c.note ? ' · ' : '') : '') + (c.note ? esc(c.note) : (c.reason ? '' : '<span class="nn">No note written</span>')) + '</div>';
+      }).join('') + '</div>';
+    });
+    return h;
+  }
+  // ---- the report as one picture (for WhatsApp) and as an Excel file
+  function wrapText(ctx, text, maxW) {
+    var words = String(text || '').replace(/\s+/g, ' ').trim().split(' '), lines = [], cur = '';
+    words.forEach(function (w) { var t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; });
+    if (cur) lines.push(cur); return lines;
+  }
+  function reportCanvas(R) {
+    var W = 1080, PAD = 36, S = 2, s = R.story || {}, o = s.outcomes || {};
+    function paint(ctx, draw) {
+      var y = 0; var F = 'Inter, "Segoe UI", Arial, sans-serif';
+      function T(txt, x, yy, font, color) { if (!draw) return; ctx.font = font; ctx.fillStyle = color; ctx.fillText(txt, x, yy); }
+      if (draw) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, 99999); ctx.fillStyle = '#0f6b3a'; ctx.fillRect(0, 0, W, 112); }
+      T('Repeat calling report', PAD, 52, '800 34px ' + F, '#ffffff');
+      T((R.from === R.to ? R.from : R.from + '  to  ' + R.to) + '   ·   Aman, Jaadu Diet', PAD, 90, '600 20px ' + F, '#cdeedd');
+      y = 140;
+      var pctC = s.contacted ? Math.round((s.connected || 0) * 100 / s.contacted) : 0;
+      var tiles = [[s.contacted || 0, 'Contacted'], [(s.connected || 0) + ' (' + pctC + '%)', 'Connected'], [s.not_connected || 0, 'Not connected'], [o.sale_done || 0, 'Sale done'], [o.interested || 0, 'Interested'], [o.p2p || 0, 'P2P'], [o.wfc || 0, 'WFC'], [o.not_interested || 0, 'Not interested']];
+      var tw = (W - PAD * 2 - 3 * 12) / 4;
+      tiles.forEach(function (t, i) { var x = PAD + (i % 4) * (tw + 12), yy = y + Math.floor(i / 4) * 92;
+        if (draw) { ctx.fillStyle = '#f2f7f4'; ctx.fillRect(x, yy, tw, 80); }
+        T(String(t[0]), x + 14, yy + 40, '800 32px ' + F, '#0b3d22'); T(t[1], x + 14, yy + 66, '600 17px ' + F, '#5b6b62'); });
+      y += 2 * 92 + 14;
+      var why = (s.reasons || []).filter(function (x) { return x.n > 0; });
+      if (why.length) {
+        T('Why customers are not interested', PAD, y + 22, '800 23px ' + F, '#14251b'); y += 38;
+        var mx = Math.max.apply(null, why.map(function (x) { return x.n; }));
+        why.forEach(function (x) { T(x.label, PAD, y + 20, '600 18px ' + F, '#14251b'); var bw = Math.max(6, (W - 400 - PAD - 70) * x.n / mx); if (draw) { ctx.fillStyle = '#d9534f'; ctx.fillRect(400, y + 4, bw, 22); } T(String(x.n), 408 + bw, y + 22, '700 18px ' + F, '#14251b'); y += 34; });
+        y += 10;
+      }
+      ctx.font = '500 18px ' + F;
+      GROUPS.forEach(function (g) {
+        var list = (s.groups || {})[g[0]] || []; if (!list.length) return;
+        T(g[1] + ' · what they said (' + list.length + ')', PAD, y + 24, '800 23px ' + F, '#14251b'); y += 42;
+        list.slice(0, 6).forEach(function (c) {
+          var txt = (c.name || 'Customer') + ': ' + (c.reason ? '[' + c.reason + '] ' : '') + (c.note || (c.reason ? '' : 'no note written'));
+          ctx.font = '500 18px ' + F; var lines = wrapText(ctx, txt, W - PAD * 2 - 16).slice(0, 3);
+          lines.forEach(function (ln, i) { T((i === 0 ? '•  ' : '    ') + ln, PAD, y + 20, '500 18px ' + F, '#2b3a31'); y += 26; }); y += 6;
+        });
+        if (list.length > 6) { T('+ ' + (list.length - 6) + ' more in the Excel file', PAD, y + 20, '600 16px ' + F, '#5b6b62'); y += 28; }
+        y += 12;
+      });
+      T('Generated ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' IST · Jaadu Diet CRM', PAD, y + 20, '500 15px ' + F, '#8a978f');
+      return y + 48;
+    }
+    var probe = document.createElement('canvas').getContext('2d'), H = paint(probe, false);
+    var cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S; var ctx = cv.getContext('2d'); ctx.scale(S, S); paint(ctx, true); return cv;
+  }
+  function actMsg(t) { var m = document.getElementById('rpActMsg'); if (m) m.textContent = t || ''; }
+  function imageFile(R, cb) { reportCanvas(R).toBlob(function (b) { cb(b ? new File([b], 'Repeat_report_' + R.from + (R.to !== R.from ? '_to_' + R.to : '') + '.png', { type: 'image/png' }) : null); }, 'image/png'); }
+  function saveFile(f) { var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+  rep.addEventListener('click', function (e) {
+    var a = e.target.closest('button[data-a]'); if (!a || !Q.rep) return; var R = Q.rep, kind = a.getAttribute('data-a');
+    if (kind === 'xls') {
+      actMsg('Preparing Excel…');
+      fetch('/api/cc/repeat/report/download?from=' + R.from + '&to=' + R.to, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error('Download failed'); return r.blob(); })
+        .then(function (b) { saveFile(new File([b], 'Repeat_report_' + R.from + '_to_' + R.to + '.xlsx')); actMsg('Excel downloaded.'); }).catch(function (er) { actMsg(er.message); });
+      return;
+    }
+    imageFile(R, function (f) {
+      if (!f) { actMsg('Could not make the image.'); return; }
+      if (kind === 'share' && navigator.canShare && navigator.canShare({ files: [f] })) {
+        navigator.share({ files: [f], title: 'Repeat calling report', text: 'Repeat calling report ' + R.from + (R.to !== R.from ? ' to ' + R.to : '') }).then(function () { actMsg('Shared.'); }).catch(function (er) { if (er && er.name !== 'AbortError') { saveFile(f); actMsg('Could not open sharing. The image was saved: attach it in WhatsApp.'); } });
+        return;
+      }
+      saveFile(f); actMsg(kind === 'share' ? 'This device cannot share directly. The image was saved: attach it in WhatsApp.' : 'Image downloaded.');
+    });
+  });
   rep.addEventListener('click', function (e) { var b = e.target.closest('button[data-r]'); if (!b) return; Q.range = b.getAttribute('data-r'); loadReport(); });
 
   load(); setInterval(function () { if (!document.hidden && Q.view === 'call' && !document.querySelector('.rp-modal')) load(); }, 60000);
