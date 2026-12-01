@@ -949,7 +949,7 @@ module.exports = function mountCcRoutes(app, deps) {
     } catch (err) { sendError(res, err); }
   });
   app.get('/api/cc/repeat/queue', inHouseOnly, async (req, res) => {
-    try { res.json({ dispositions: repeatRules.DISPOSITIONS, ...(await repeatDb.queue(db, String(req.query.filter || 'ready'))) }); } catch (err) { sendError(res, err); }
+    try { res.json({ dispositions: repeatRules.DISPOSITIONS, reasons: repeatRules.REASONS, ...(await repeatDb.queue(db, String(req.query.filter || 'ready'))) }); } catch (err) { sendError(res, err); }
   });
   app.post('/api/cc/repeat/:id/call', inHouseOnly, async (req, res) => {
     try {
@@ -967,6 +967,17 @@ module.exports = function mountCcRoutes(app, deps) {
   });
   app.get('/api/cc/repeat/report', inHouseOnly, async (req, res) => {
     try { const r = parseRange(req.query); res.json(await repeatDb.report(db, r.from, r.to)); } catch (err) { sendError(res, err); }
+  });
+  // Excel file of the repeat report: Summary (numbers per day), Customers (one row per customer: outcome, why, notes) and Calls (every call).
+  app.get('/api/cc/repeat/report/download', inHouseOnly, async (req, res) => {
+    try {
+      const r = parseRange(req.query);
+      const [rep, cust, calls] = await Promise.all([repeatDb.report(db, r.from, r.to), repeatDb.storyRows(db, r.from, r.to), repeatDb.callRows(db, r.from, r.to)]);
+      const wb = require('./lib/repeatXlsx').build(require('exceljs'), { from: r.from, to: r.to, rep, cust, calls });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="Repeat_report_${r.from}_to_${r.to}.xlsx"`);
+      await wb.xlsx.write(res); res.end();
+    } catch (err) { console.error('[Repeat] report download error:', err.message); if (!res.headersSent) sendError(res, err); }
   });
 
   app.post('/api/cc/leads/reassign', inHouseOnly, async (req, res) => {
