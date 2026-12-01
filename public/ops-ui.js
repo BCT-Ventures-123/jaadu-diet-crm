@@ -20,18 +20,19 @@
     '.zs-grid th,.zs-grid td{border:1px solid var(--ds-border);padding:4px 8px;white-space:nowrap;text-align:right}' +
     '.zs-grid thead th{position:sticky;top:0;background:var(--ds-surface-2);font-weight:800;color:var(--ds-text);text-align:left;z-index:1}' +
     '.zs-grid td.tx{text-align:left}.zs-grid .rn{background:var(--ds-surface-2);color:var(--ds-muted);text-align:center;font-weight:600;min-width:34px;position:sticky;left:0}' +
-    '.zs-grid thead .rn{z-index:2}.zs-note{font-size:0.75rem;color:var(--ds-muted);line-height:1.5;margin-top:8px}' +
+    '.zs-grid thead .rn{z-index:2}.zs-grid .rn.s-rebuilt{font-style:italic}.zs-grid .rn.s-sheet{text-decoration:line-through}.zs-bar label{display:flex;gap:6px;align-items:center;cursor:pointer}.zs-bar input[type=date],.zs-bar input[type=checkbox]{min-width:0}.zs-note{font-size:0.75rem;color:var(--ds-muted);line-height:1.5;margin-top:8px}' +
     '.zs-err{background:var(--ds-danger-tint);color:var(--ds-danger);border-radius:8px;padding:10px 12px;font-size:0.875rem}.zs-load{padding:30px;text-align:center;color:var(--ds-muted)}';
   var stl = document.createElement('style'); stl.textContent = css; document.head.appendChild(stl);
 
   var TABS = [['delivery', 'Delivery Dashboard'], ['hourly', 'Hourly Orders'], ['daily', 'Daily Dashboard'], ['awb', 'AWB Cache']];
   var NOTES = {
-    delivery: 'A row at 10 AM (MORNING_DELIVERY) and at 8 PM (EOD_DELIVERY), as in the sheet. Rows up to 1 Dec morning are copied from the sheet; later rows are made by the CRM, which checks every parcel with Shiprocket (Untracked stays near 0). An attempt = a day with an out-for-delivery scan. 1st Att Del Rate = of the parcels that went out for the first time that day, the share delivered that day.',
-    hourly: 'A row every hour: orders placed since the previous row (all Shopify orders; COD = Shopify payment COD). Rows up to 1 Dec 4 PM are copied from the sheet.',
-    daily: 'A row at 10 AM (MORNING) and at 8 PM (EOD). MORNING: yesterday\'s orders and their COD confirmation so far. EOD: today\'s orders\' COD confirmation, plus today\'s pickups and deliveries. COD confirmation numbers are the CRM ledger (same as every CRM page). COD OFD WA Sent stays blank: the CRM does not send that message. The first 4 rows are copied from the sheet.',
+    delivery: 'Every day from 19 Nov: a row at 10 AM (MORNING_DELIVERY) and at 8 PM (EOD_DELIVERY). From today the rows are taken live at those times; earlier days (row number in italics) are rebuilt from each parcel\'s Shiprocket scans as they stood at 10 AM / 8 PM that day. Every parcel is checked, so Untracked stays near 0. An attempt = a day with an out-for-delivery scan. 1st Att Del Rate = of the parcels that went out for the first time that day, the share delivered that day. Tick "Show old sheet rows" to also see the Google Sheet\'s own rows (struck-out row numbers).',
+    hourly: 'Every hour of every day from 19 Nov. Timestamp = the end of the hour; the numbers = orders placed in that hour (all Shopify orders; COD = Shopify payment COD; Revenue = order totals). Tick "Show old sheet rows" to also see the Google Sheet\'s own rows.',
+    daily: 'Every day from 19 Nov: a row at 10 AM (MORNING) and at 8 PM (EOD). MORNING: yesterday\'s orders and their COD confirmation. EOD: today\'s orders\' COD confirmation, plus today\'s pickups and deliveries. COD confirmation = the CRM ledger (same as every CRM page); on rebuilt past days (row number in italics) it shows the final numbers. COD OFD WA Sent stays blank: the CRM does not send that message.',
     awb: 'Every AWB the CRM tracks (last 40 days), checked with Shiprocket. Delivered, RTO delivered and lost parcels are not checked again.'
   };
-  var cur = 'delivery', awbQ = '', awbPage = 0;
+  var cur = 'delivery', awbQ = '', awbPage = 0, fFrom = '2026-11-19', fTo = '', fOld = false;
+  var SRC = { sheet: 'Copied from the Google Sheet', rebuilt: 'Rebuilt from the Shiprocket scans of that day', crm: 'Made by the CRM at that time' };
 
   p.innerHTML = '<div class="zs"><div class="zs-title">Zenjeevani Daily Ops Report</div><div class="zs-tabs" id="zs-tabs">' +
     TABS.map(function (x) { return '<button class="zs-tab" data-k="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') +
@@ -43,10 +44,11 @@
     var s = new Date(d.getTime() + 19800000).toISOString();
     return Number(s.slice(5, 7)) + '/' + Number(s.slice(8, 10)) + '/' + s.slice(0, 4) + ' ' + Number(s.slice(11, 13)) + ':' + s.slice(14, 19);
   }
-  function grid(headers, rows, firstRowNo) {
+  function grid(headers, rows, firstRowNo, srcs) {
     var h = '<div class="zs-grid"><table><thead><tr><th class="rn">1</th>' + headers.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
     rows.forEach(function (r, i) {
-      h += '<tr><td class="rn">' + (firstRowNo + i) + '</td>' + headers.map(function (_, j) {
+      var sc = srcs ? srcs[i] : '';
+      h += '<tr><td class="rn' + (sc ? ' s-' + sc : '') + '" title="' + (SRC[sc] || '') + '">' + (firstRowNo + i) + '</td>' + headers.map(function (_, j) {
         var v = r[j] == null ? '' : r[j];
         return '<td class="' + (isNum(v) ? '' : 'tx') + '">' + esc(v) + '</td>';
       }).join('') + '</tr>';
@@ -73,10 +75,14 @@
         $('zs-body').innerHTML = grid(d.headers, d.rows, 2 + d.page * 200);
         return;
       }
-      var s = await api('/api/cc/ops/sheet?tab=' + cur);
+      var s = await api('/api/cc/ops/sheet?tab=' + cur + '&from=' + encodeURIComponent(fFrom) + '&to=' + encodeURIComponent(fTo) + (fOld ? '&old=1' : ''));
       var rows = s.rows.map(function (r) { var c = r.cells.slice(); if (cur === 'hourly') c[0] = stamp(c[0]); return c; });
-      bar('<span>' + rows.length + ' rows</span><button class="zs-btn" id="zs-end">Go to last row</button>');
-      $('zs-body').innerHTML = grid(s.headers, rows, 2);
+      bar('From <input type="date" id="zs-from" value="' + esc(fFrom) + '" min="2026-11-19"> To <input type="date" id="zs-to" value="' + esc(fTo) + '">' +
+        '<button class="zs-btn" id="zs-apply">Show</button><label><input type="checkbox" id="zs-old"' + (fOld ? ' checked' : '') + '> Show old sheet rows</label>' +
+        '<span>' + rows.length + ' rows</span><button class="zs-btn" id="zs-end">Go to last row</button>');
+      $('zs-apply').onclick = function () { fFrom = $('zs-from').value || '2026-11-19'; fTo = $('zs-to').value || ''; load(); };
+      $('zs-old').onchange = function () { fOld = this.checked; load(); };
+      $('zs-body').innerHTML = grid(s.headers, rows, 2, s.rows.map(function (r) { return r.source; }));
       $('zs-end').onclick = function () { var g = document.querySelector('#zs-body .zs-grid'); if (g) g.scrollTop = g.scrollHeight; };
     } catch (e) { $('zs-body').innerHTML = '<div class="zs-err">Could not load: ' + esc(e.message) + '</div>'; bar(''); }
   }
