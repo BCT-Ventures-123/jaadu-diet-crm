@@ -1567,9 +1567,9 @@ module.exports = function mountCcRoutes(app, deps) {
       }
       if (!['delivery', 'hourly', 'daily'].includes(tab)) throw new HttpError(400, 'Unknown tab');
       await ops.ensureTables(db);
-      const rows = await ops.rowsOf(db, tab);
+      const rows = await ops.rowsOf(db, tab, { from: String(req.query.from || ''), to: String(req.query.to || ''), old: req.query.old === '1' });
       const headers = tab === 'delivery' ? ops.DELIVERY_HEADERS : tab === 'daily' ? ops.DAILY_HEADERS : ops.HOURLY_HEADERS;
-      res.json({ tab, headers, rows: rows.map(r => ({ source: r.source, cells: r.cells })) });
+      res.json({ tab, headers, start_day: ops.START_DAY, rows: rows.map(r => ({ source: r.source, cells: r.cells })) });
     } catch (err) { sendError(res, err); }
   });
   app.get('/api/cc/ledger', async (req, res) => {

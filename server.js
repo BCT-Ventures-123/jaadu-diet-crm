@@ -995,7 +995,7 @@ if (process.env.SHIPROCKET_EMAIL) {
 // The delivery rows read the shipment tracker, so they are made only where the Shiprocket login exists. OPS_SHEET=off stops it.
 {
   const ops = require('./lib/opsSheet');
-  let opsReady = false, opsBusy = false;
+  let opsReady = false, opsBusy = false, opsBackfillAt = 0;
   const istNow = () => { const s = new Date(Date.now() + 19800000).toISOString(); return { day: s.slice(0, 10), hour: Number(s.slice(11, 13)), minute: Number(s.slice(14, 16)) }; };
   const opsTick = async () => {
     if (String(process.env.OPS_SHEET || 'on').toLowerCase() === 'off' || opsBusy) return;
@@ -1008,23 +1008,25 @@ if (process.env.SHIPROCKET_EMAIL) {
         opsReady = true;
       }
       const t = istNow();
-      // Hourly Orders: one row per clock hour, made at :11 like the sheet's trigger, covering everything since the previous row.
-      if (t.minute >= 11) {
-        const hourStart = new Date(Date.parse(t.day + 'T' + String(t.hour).padStart(2, '0') + ':00:00+05:30'));
-        const done = await db("SELECT 1 FROM ops_sheet_rows WHERE tab = 'hourly' AND ts >= $1 LIMIT 1", [hourStart]);
-        if (!done.length) {
-          const last = await db("SELECT MAX(ts) AS ts FROM ops_sheet_rows WHERE tab = 'hourly'");
-          const now = new Date(), since = last[0].ts && now - new Date(last[0].ts) < 6 * 3600e3 ? new Date(last[0].ts) : new Date(now - 3600e3);
-          const x = await ops.hourlyRow(db, since, now);
-          await db("INSERT INTO ops_sheet_rows (tab, day, report, ts, cells, source) VALUES ('hourly', $1, NULL, $2, $3, 'crm')",
-            [t.day, now, JSON.stringify([now.toISOString(), x.total, x.cod, x.prepaid, x.revenue])]);
-        }
+      // Hourly Orders: one row for every finished India clock hour since 19 Nov (missing hours are filled, so there are never gaps).
+      const hf = await ops.fillHours(db, new Date());
+      if (hf.made > 1) console.log('[OpsSheet] hourly rows filled: ' + hf.made);
+      // Every day since 19 Nov: any 10 AM / 8 PM row that is missing is rebuilt from the parcels' scan history (checked every 10 minutes).
+      if (process.env.SHIPROCKET_EMAIL && Date.now() - opsBackfillAt > 10 * 60 * 1000) {
+        opsBackfillAt = Date.now();
+        const ordersOf = async (d) => { const o = await db(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE UPPER(COALESCE(payment_method,'')) = 'COD')::int AS cod FROM orders_master
+            WHERE COALESCE(shopify_created_at, created_at) >= ($1 || ' 00:00:00+05:30')::timestamptz AND COALESCE(shopify_created_at, created_at) < ($1 || ' 00:00:00+05:30')::timestamptz + interval '1 day'`, [d]);
+          return { total: o[0].total, cod: o[0].cod, prepaid: o[0].total - o[0].cod }; };
+        const ledgerOf = async (d) => { try { return app.locals.opsLedgerDay ? await app.locals.opsLedgerDay(d) : null; } catch (e) { return null; } };
+        await require('./lib/shipTrackDb').ensureTables(db);
+        const b = await ops.backfill(db, new Date(), ordersOf, ledgerOf);
+        if (b.made) console.log('[OpsSheet] rebuilt ' + b.made + ' past rows');
       }
       // 10 AM and 8 PM rows (made within two hours of the time, never later, so a restart at night does not invent a morning row).
       const slot = t.hour >= 10 && t.hour < 12 ? 'MORNING' : t.hour >= 20 && t.hour < 22 ? 'EOD' : null;
       if (slot && process.env.SHIPROCKET_EMAIL) {
         const dType = slot === 'MORNING' ? 'MORNING_DELIVERY' : 'EOD_DELIVERY';
-        const have = await db("SELECT report FROM ops_sheet_rows WHERE source = 'crm' AND day = $1 AND report IN ($2, $3)", [t.day, dType, slot]);
+        const have = await db("SELECT report FROM ops_sheet_rows WHERE source <> 'sheet' AND day = $1 AND report IN ($2, $3)", [t.day, dType, slot]);
         const got = new Set(have.map(r => r.report));
         if (!got.has(dType) || !got.has(slot)) {
           const stDb = require('./lib/shipTrackDb');
