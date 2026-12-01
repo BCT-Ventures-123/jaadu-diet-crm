@@ -1537,7 +1537,7 @@ module.exports = function mountCcRoutes(app, deps) {
   app.get('/api/cc/ops/zenjeevani', async (req, res) => {
     try {
       if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');
-      const day = /^d{4}-d{2}-d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : istToday();
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : istToday();
       const r = parseRange({ from: day, to: day });
       const COD = `(UPPER(COALESCE(payment_method,'')) = 'COD' AND converted_to_prepaid IS NOT TRUE)`;
       const hours = await db(`SELECT EXTRACT(HOUR FROM (COALESCE(shopify_created_at, created_at) AT TIME ZONE 'Asia/Kolkata'))::int AS hour, COUNT(*)::int AS total,
