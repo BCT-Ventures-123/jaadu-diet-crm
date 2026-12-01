@@ -19,14 +19,14 @@
     '.zs-grid table{border-collapse:collapse;font-size:0.8125rem;font-variant-numeric:tabular-nums}' +
     '.zs-grid th,.zs-grid td{border:1px solid var(--ds-border);padding:4px 8px;white-space:nowrap;text-align:right}' +
     '.zs-grid thead th{position:sticky;top:0;background:var(--ds-surface-2);font-weight:800;color:var(--ds-text);text-align:left;z-index:1}' +
-    '.zs-grid td.tx{text-align:left}.zs-grid .rn{background:var(--ds-surface-2);color:var(--ds-muted);text-align:center;font-weight:600;min-width:34px;position:sticky;left:0}' +
+    '.zs-grid td.tx{text-align:left}.zs-grid td.pc{background:var(--ds-brand-tint, rgba(99,102,241,.08));font-weight:700}.zs-grid thead th.pc{background:var(--ds-brand-tint, rgba(99,102,241,.14))}.zs-grid .rn{background:var(--ds-surface-2);color:var(--ds-muted);text-align:center;font-weight:600;min-width:34px;position:sticky;left:0}' +
     '.zs-grid thead .rn{z-index:2}.zs-grid .rn.s-rebuilt{font-style:italic}.zs-grid .rn.s-sheet{text-decoration:line-through}.zs-bar label{display:flex;gap:6px;align-items:center;cursor:pointer}.zs-bar input[type=date],.zs-bar input[type=checkbox]{min-width:0}.zs-note{font-size:0.75rem;color:var(--ds-muted);line-height:1.5;margin-top:8px}' +
     '.zs-err{background:var(--ds-danger-tint);color:var(--ds-danger);border-radius:8px;padding:10px 12px;font-size:0.875rem}.zs-load{padding:30px;text-align:center;color:var(--ds-muted)}';
   var stl = document.createElement('style'); stl.textContent = css; document.head.appendChild(stl);
 
   var TABS = [['delivery', 'Delivery Dashboard'], ['hourly', 'Hourly Orders'], ['daily', 'Daily Dashboard'], ['awb', 'AWB Cache']];
   var NOTES = {
-    delivery: 'Every day from 19 Nov: a row at 10 AM (MORNING_DELIVERY) and at 8 PM (EOD_DELIVERY). From today the rows are taken live at those times; earlier days (row number in italics) are rebuilt from each parcel\'s Shiprocket scans as they stood at 10 AM / 8 PM that day. Every parcel is checked, so Untracked stays near 0. An attempt = a day with an out-for-delivery scan. 1st Att Del Rate = of the parcels that went out for the first time that day, the share delivered that day. Tick "Show old sheet rows" to also see the Google Sheet\'s own rows (struck-out row numbers).',
+    delivery: 'Every day from 19 Nov: a row at 10 AM (MORNING_DELIVERY) and at 8 PM (EOD_DELIVERY). From today the rows are taken live at those times; earlier days (row number in italics) are rebuilt from each parcel\'s Shiprocket scans as they stood at 10 AM / 8 PM that day. Every parcel is checked, so Untracked stays near 0. An attempt = a day with an out-for-delivery scan. 1st Att Del Rate = of the parcels that went out for the first time that day, the share delivered that day. The shaded % column next to each Delivered column (8 PM rows) = delivered that day ÷ every parcel that went out that day on that attempt, delivered or not; the brackets show the two numbers, e.g. 81.8% (90/110). Tick "Show old sheet rows" to also see the Google Sheet\'s own rows (struck-out row numbers).',
     hourly: 'Every hour of every day from 19 Nov. Timestamp = the end of the hour; the numbers = orders placed in that hour (all Shopify orders; COD = Shopify payment COD; Revenue = order totals). Tick "Show old sheet rows" to also see the Google Sheet\'s own rows.',
     daily: 'Every day from 19 Nov: a row at 10 AM (MORNING) and at 8 PM (EOD). MORNING: yesterday\'s orders and their COD confirmation. EOD: today\'s orders\' COD confirmation, plus today\'s pickups and deliveries. COD confirmation = the CRM ledger (same as every CRM page); on rebuilt past days (row number in italics) it shows the final numbers. COD OFD WA Sent stays blank: the CRM does not send that message.',
     awb: 'Every AWB the CRM tracks (last 40 days), checked with Shiprocket. Delivered, RTO delivered and lost parcels are not checked again.'
@@ -45,12 +45,13 @@
     return Number(s.slice(5, 7)) + '/' + Number(s.slice(8, 10)) + '/' + s.slice(0, 4) + ' ' + Number(s.slice(11, 13)) + ':' + s.slice(14, 19);
   }
   function grid(headers, rows, firstRowNo, srcs) {
-    var h = '<div class="zs-grid"><table><thead><tr><th class="rn">1</th>' + headers.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    var pc = headers.map(function (x) { return / %$/.test(x); });   // the % columns sit right after their Delivered column, lightly shaded
+    var h = '<div class="zs-grid"><table><thead><tr><th class="rn">1</th>' + headers.map(function (x, j) { return '<th' + (pc[j] ? ' class="pc"' : '') + '>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
     rows.forEach(function (r, i) {
       var sc = srcs ? srcs[i] : '';
       h += '<tr><td class="rn' + (sc ? ' s-' + sc : '') + '" title="' + (SRC[sc] || '') + '">' + (firstRowNo + i) + '</td>' + headers.map(function (_, j) {
         var v = r[j] == null ? '' : r[j];
-        return '<td class="' + (isNum(v) ? '' : 'tx') + '">' + esc(v) + '</td>';
+        return '<td class="' + (pc[j] ? 'pc' : isNum(v) ? '' : 'tx') + '">' + esc(v) + '</td>';
       }).join('') + '</tr>';
     });
     return h + '</tbody></table></div>';
