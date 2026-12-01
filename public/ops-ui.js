@@ -21,12 +21,14 @@
     '.zs-grid thead th{position:sticky;top:0;background:var(--ds-surface-2);font-weight:800;color:var(--ds-text);text-align:left;z-index:1}' +
     '.zs-grid td.tx{text-align:left}.zs-grid td.pc{background:var(--ds-brand-tint, rgba(99,102,241,.08));font-weight:700}.zs-grid thead th.pc{background:var(--ds-brand-tint, rgba(99,102,241,.14))}.zs-grid .rn{background:var(--ds-surface-2);color:var(--ds-muted);text-align:center;font-weight:600;min-width:34px;position:sticky;left:0}' +
     '.zs-grid thead .rn{z-index:2}.zs-grid .rn.s-rebuilt{font-style:italic}.zs-grid .rn.s-sheet{text-decoration:line-through}.zs-bar label{display:flex;gap:6px;align-items:center;cursor:pointer}.zs-bar input[type=date],.zs-bar input[type=checkbox]{min-width:0}.zs-note{font-size:0.75rem;color:var(--ds-muted);line-height:1.5;margin-top:8px}' +
+    '.zs-grid td.dl{cursor:pointer;text-decoration:underline dotted;color:var(--ds-brand)}.zs-grid td.dl:hover{outline:2px solid var(--ds-brand);outline-offset:-2px}' +
+    '.zs-dh{margin:14px 0 8px;font-size:0.875rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.zs-grid a{color:var(--ds-brand)}' +
     '.zs-err{background:var(--ds-danger-tint);color:var(--ds-danger);border-radius:8px;padding:10px 12px;font-size:0.875rem}.zs-load{padding:30px;text-align:center;color:var(--ds-muted)}';
   var stl = document.createElement('style'); stl.textContent = css; document.head.appendChild(stl);
 
   var TABS = [['delivery', 'Delivery Dashboard'], ['hourly', 'Hourly Orders'], ['daily', 'Daily Dashboard'], ['awb', 'AWB Cache']];
   var NOTES = {
-    delivery: 'Every day from 19 Nov: a row at 10 AM (MORNING_DELIVERY) and at 8 PM (EOD_DELIVERY). From today the rows are taken live at those times; earlier days (row number in italics) are rebuilt from each parcel\'s Shiprocket scans as they stood at 10 AM / 8 PM that day. Every parcel is checked, so Untracked stays near 0. An attempt = a day with an out-for-delivery scan. 1st Att Del Rate = of the parcels that went out for the first time that day, the share delivered that day. The shaded % column next to each Delivered column (8 PM rows) = delivered that day ÷ every parcel that went out that day on that attempt, delivered or not; the brackets show the two numbers, e.g. 81.8% (90/110). Tick "Show old sheet rows" to also see the Google Sheet\'s own rows (struck-out row numbers).',
+    delivery: 'Every day from 19 Nov: a row at 10 AM (MORNING_DELIVERY) and at 8 PM (EOD_DELIVERY). From today the rows are taken live at those times; earlier days (row number in italics) are rebuilt from each parcel\'s Shiprocket scans as they stood at 10 AM / 8 PM that day. Every parcel is checked, so Untracked stays near 0. An attempt = a day with an out-for-delivery scan. 1st Att Del Rate = of the parcels that went out for the first time that day, the share delivered that day. On the 8 PM rows each delivery count sits in a group of three: Went Out (every parcel with an "out for delivery" scan that day on that attempt, delivered or not) | Delivered | Del % (shaded) = Delivered ÷ Went Out. The "(still out)" OFD columns are different: only the parcels still out for delivery at 10 AM / 8 PM. Click any underlined number to see the AWBs behind it, each linked to Shiprocket tracking. All numbers come from the Shiprocket tracking API, scan by scan. Tick "Show old sheet rows" to also see the Google Sheet\'s own rows (struck-out row numbers).',
     hourly: 'Every hour of every day from 19 Nov. Timestamp = the end of the hour; the numbers = orders placed in that hour (all Shopify orders; COD = Shopify payment COD; Revenue = order totals). Tick "Show old sheet rows" to also see the Google Sheet\'s own rows.',
     daily: 'Every day from 19 Nov: a row at 10 AM (MORNING) and at 8 PM (EOD). MORNING: yesterday\'s orders and their COD confirmation. EOD: today\'s orders\' COD confirmation, plus today\'s pickups and deliveries. COD confirmation = the CRM ledger (same as every CRM page); on rebuilt past days (row number in italics) it shows the final numbers. COD OFD WA Sent stays blank: the CRM does not send that message.',
     awb: 'Every AWB the CRM tracks (last 40 days), checked with Shiprocket. Delivered, RTO delivered and lost parcels are not checked again.'
@@ -51,12 +53,37 @@
       var sc = srcs ? srcs[i] : '';
       h += '<tr><td class="rn' + (sc ? ' s-' + sc : '') + '" title="' + (SRC[sc] || '') + '">' + (firstRowNo + i) + '</td>' + headers.map(function (_, j) {
         var v = r[j] == null ? '' : r[j];
-        return '<td class="' + (pc[j] ? 'pc' : isNum(v) ? '' : 'tx') + '">' + esc(v) + '</td>';
+        return '<td data-r="' + i + '" data-j="' + j + '" class="' + (pc[j] ? 'pc' : isNum(v) ? '' : 'tx') + '">' + esc(v) + '</td>';
       }).join('') + '</tr>';
     });
     return h + '</tbody></table></div>';
   }
   function bar(html) { $('zs-bar').innerHTML = html || ''; }
+
+  // Click a Went Out / Delivered / % number on an 8 PM row: the AWBs behind it, each with a link to Shiprocket tracking.
+  var DRILL = /(Went Out|Delivered|Del (1st|2nd|3rd\+)|Del %|Del (1st|2nd|3rd\+) %)$/;
+  async function drill(day, h) {
+    var box = $('zs-drill'); box.innerHTML = '<div class="zs-load">Loading the AWBs…</div>';
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var pay = /^COD/.test(h) ? 'cod' : /^Prepaid/.test(h) ? 'prepaid' : 'all';
+    var att = /1st/.test(h) ? 1 : /2nd/.test(h) ? 2 : /3rd/.test(h) ? 3 : 0;
+    var onlyDel = /Delivered$|Del (1st|2nd|3rd\+)$/.test(h);
+    try {
+      var d = await api('/api/cc/ops/drill?day=' + encodeURIComponent(day));
+      var list = d.rows.filter(function (x) { return (pay === 'all' || x.pay === pay) && (!att || Math.min(x.attempt, 3) === att) && (!onlyDel || x.delivered); });
+      list.sort(function (a, b) { return (b.delivered - a.delivered) || (a.attempt - b.attempt); });
+      var del = list.filter(function (x) { return x.delivered; }).length;
+      var who = (pay === 'all' ? 'COD + Prepaid' : pay === 'cod' ? 'COD' : 'Prepaid') + (att ? ', attempt ' + (att === 3 ? '3 or more' : att) : ', all attempts');
+      var head = '<div class="zs-dh"><b>' + esc(day) + ' · ' + esc(who) + '</b> — ' + (onlyDel ? del + ' delivered' : list.length + ' went out, ' + del + ' delivered' + (list.length ? ' = ' + (del * 100 / list.length).toFixed(1) + '%' : '')) +
+        ' <button class="zs-btn" id="zs-dclose">Close</button></div>';
+      var t = '<div class="zs-grid" style="max-height:60vh"><table><thead><tr><th class="rn">#</th><th>AWB</th><th>Order#</th><th>Courier</th><th>Attempt</th><th>Delivered that day</th><th>Status at 8 PM</th><th>Status now</th><th>Scans that day (India time)</th></tr></thead><tbody>' +
+        list.map(function (x, i) { return '<tr><td class="rn">' + (i + 1) + '</td><td class="tx"><a target="_blank" rel="noopener" href="https://shiprocket.co/tracking/' + encodeURIComponent(x.awb) + '">' + esc(x.awb) + '</a></td><td class="tx">' + esc(x.order) + '</td><td class="tx">' + esc(x.courier) +
+          '</td><td>' + x.attempt + '</td><td class="tx">' + (x.delivered ? 'Yes' : 'No') + '</td><td class="tx">' + esc(x.status_then) + '</td><td class="tx">' + esc(x.status_now) + '</td><td class="tx" style="white-space:normal;min-width:380px">' + esc(x.scans_that_day.join(' → ')) + '</td></tr>'; }).join('') +
+        '</tbody></table></div>';
+      box.innerHTML = head + t;
+      $('zs-dclose').onclick = function () { box.innerHTML = ''; };
+    } catch (e) { box.innerHTML = '<div class="zs-err">Could not load: ' + esc(e.message) + '</div>'; }
+  }
 
   async function load() {
     document.querySelectorAll('#zs-tabs .zs-tab').forEach(function (b) { b.classList.toggle('on', b.dataset.k === cur); });
@@ -83,7 +110,15 @@
         '<span>' + rows.length + ' rows</span><button class="zs-btn" id="zs-end">Go to last row</button>');
       $('zs-apply').onclick = function () { fFrom = $('zs-from').value || '2026-11-19'; fTo = $('zs-to').value || ''; load(); };
       $('zs-old').onchange = function () { fOld = this.checked; load(); };
-      $('zs-body').innerHTML = grid(s.headers, rows, 2, s.rows.map(function (r) { return r.source; }));
+      $('zs-body').innerHTML = grid(s.headers, rows, 2, s.rows.map(function (r) { return r.source; })) + '<div id="zs-drill"></div>';
+      if (cur === 'delivery') {
+        rows.forEach(function (c, i) { if (c[1] !== 'EOD_DELIVERY') return;
+          s.headers.forEach(function (h, j) { if (DRILL.test(h) && c[j] !== '') { var td = document.querySelector('#zs-body td[data-r="' + i + '"][data-j="' + j + '"]'); if (td) td.classList.add('dl'); } }); });
+        document.querySelector('#zs-body .zs-grid').onclick = function (e) {
+          var td = e.target.closest('td.dl'); if (!td) return;
+          drill(rows[td.dataset.r][0], s.headers[td.dataset.j]);
+        };
+      }
       $('zs-end').onclick = function () { var g = document.querySelector('#zs-body .zs-grid'); if (g) g.scrollTop = g.scrollHeight; };
     } catch (e) { $('zs-body').innerHTML = '<div class="zs-err">Could not load: ' + esc(e.message) + '</div>'; bar(''); }
   }
