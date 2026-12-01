@@ -61,7 +61,7 @@
   function bar(html) { $('zs-bar').innerHTML = html || ''; }
 
   // Click a Went Out / Delivered / % number on an 8 PM row: the AWBs behind it, each with a link to Shiprocket tracking.
-  var DRILL = /(Went Out|Delivered|Del (1st|2nd|3rd\+)|Del %|Del (1st|2nd|3rd\+) %)$/;
+  var DRILL = /(Went Out( (1st|2nd|3rd\+))?|Delivered|Del (1st|2nd|3rd\+)( %)?|Del %)$/;
   async function drill(day, h) {
     var box = $('zs-drill'); box.innerHTML = '<div class="zs-load">Loading the AWBs…</div>';
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
