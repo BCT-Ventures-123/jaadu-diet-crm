@@ -123,7 +123,7 @@
   var RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['3d', 'Last 3 days'], ['7d', 'Last 7 days'], ['month', 'This month']];
   function dayStr(offset) { return new Date(Date.now() + 19800000 - offset * 86400000).toISOString().slice(0, 10); }
   function rangeDates() { var t = dayStr(0); return Q.range === 'today' ? [t, t] : Q.range === 'yesterday' ? [dayStr(1), dayStr(1)] : Q.range === '3d' ? [dayStr(2), t] : Q.range === '7d' ? [dayStr(6), t] : [t.slice(0, 8) + '01', t]; }
-  var GROUPS = [['interested', 'Interested'], ['p2p', 'Promise to pay (P2P)'], ['wfc', 'Waiting for confirmation (WFC)'], ['call_back', 'Call back'], ['not_interested', 'Not interested'], ['sale_done', 'Sale done']];
+  var RGROUPS = [['interested', 'Interested'], ['p2p', 'Promise to pay (P2P)'], ['wfc', 'Waiting for confirmation (WFC)'], ['call_back', 'Call back'], ['not_interested', 'Not interested'], ['sale_done', 'Sale done']];
   var css2 = document.createElement('style');
   css2.textContent = '.rp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:0 0 14px}.rp-tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px}.rp-tile b{display:block;font:800 24px Inter,sans-serif}.rp-tile span{font:600 12px Inter,sans-serif;color:var(--muted)}' +
     '.rp-acts{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.rp-acts button{border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:8px;padding:9px 14px;font:700 13px Inter,sans-serif;cursor:pointer}.rp-acts button.wa{background:#25d366;color:#04371a;border-color:#25d366}' +
@@ -151,11 +151,11 @@
     var s = R.story || {}, o = s.outcomes || {}, pctC = s.contacted ? Math.round(s.connected * 100 / s.contacted) : 0;
     var tile = function (n, l) { return '<div class="rp-tile"><b>' + n + '</b><span>' + esc(l) + '</span></div>'; };
     var h = '<div class="rp-h">The story: ' + esc(R.from === R.to ? R.from : R.from + ' to ' + R.to) + '</div><div class="rp-tiles">' + tile(s.contacted || 0, 'Customers contacted') + tile((s.connected || 0) + ' (' + pctC + '%)', 'Connected') + tile(s.not_connected || 0, 'Not connected') +
-      GROUPS.map(function (g) { return tile(o[g[0]] || 0, g[1]); }).join('') + '</div>';
+      RGROUPS.map(function (g) { return tile(o[g[0]] || 0, g[1]); }).join('') + '</div>';
     if (s.connected_without_note) h += '<div class="rp-warn">' + s.connected_without_note + ' connected customers have no note. Ask Aman to write what the customer said.</div>';
     var why = (s.reasons || []).filter(function (x) { return x.n > 0; });
     if (why.length) h += '<div class="rp-h">Why customers are not interested</div><table class="rp-tbl"><tbody>' + why.map(function (x) { return '<tr><td>' + esc(x.label) + '</td><td>' + x.n + '</td></tr>'; }).join('') + '</tbody></table>';
-    GROUPS.forEach(function (g) {
+    RGROUPS.forEach(function (g) {
       var list = (s.groups || {})[g[0]] || []; if (!list.length) return;
       h += '<div class="rp-h">' + esc(g[1]) + ' · what they said (' + list.length + ')</div><div class="rp-say">' + list.map(function (c) {
         return '<div class="it"><b>' + esc(c.name || 'Customer') + '</b> <i>' + esc(monLabel(c.acq_month)) + ' · ' + esc(c.phone10) + ' · ' + esc(when(c.called_at)) + (c.agent ? ' · ' + esc(c.agent) : '') + '</i><br>' + (c.reason ? '<b>Reason:</b> ' + esc(c.reason) + (c.note ? ' · ' : '') : '') + (c.note ? esc(c.note) : (c.reason ? '' : '<span class="nn">No note written</span>')) + '</div>';
@@ -193,7 +193,7 @@
         y += 10;
       }
       ctx.font = '500 18px ' + F;
-      GROUPS.forEach(function (g) {
+      RGROUPS.forEach(function (g) {
         var list = (s.groups || {})[g[0]] || []; if (!list.length) return;
         T(g[1] + ' · what they said (' + list.length + ')', PAD, y + 24, '800 23px ' + F, '#14251b'); y += 42;
         list.slice(0, 6).forEach(function (c) {
