@@ -1555,6 +1555,23 @@ module.exports = function mountCcRoutes(app, deps) {
         delivery, tracker_error: trackerError, shiprocket_configured: !!process.env.SHIPROCKET_EMAIL });
     } catch (err) { sendError(res, err); }
   });
+  // The Google Sheet's tabs, same columns (lib/opsSheet.js). tab = delivery | hourly | daily; awb = the AWB Cache tab (200 a page, search by AWB or order number).
+  app.locals.opsLedgerDay = async (day) => { const r = parseRange({ from: day, to: day }); const L = await loadLedger(r, false); return require('./lib/ledger').byDay(L.led).find(x => x.day === day) || null; };
+  app.get('/api/cc/ops/sheet', async (req, res) => {
+    try {
+      if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');
+      const ops = require('./lib/opsSheet'), tab = String(req.query.tab || 'delivery');
+      if (tab === 'awb') {
+        await require('./lib/shipTrackDb').ensureTables(db);
+        return res.json({ tab, headers: ops.AWB_HEADERS, ...(await ops.awbPage(db, req.query.q, req.query.page)) });
+      }
+      if (!['delivery', 'hourly', 'daily'].includes(tab)) throw new HttpError(400, 'Unknown tab');
+      await ops.ensureTables(db);
+      const rows = await ops.rowsOf(db, tab);
+      const headers = tab === 'delivery' ? ops.DELIVERY_HEADERS : tab === 'daily' ? ops.DAILY_HEADERS : ops.HOURLY_HEADERS;
+      res.json({ tab, headers, rows: rows.map(r => ({ source: r.source, cells: r.cells })) });
+    } catch (err) { sendError(res, err); }
+  });
   app.get('/api/cc/ledger', async (req, res) => {
     try {
       if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');

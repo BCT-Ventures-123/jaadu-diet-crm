@@ -975,7 +975,7 @@ if (process.env.SHIPROCKET_EMAIL) {
           const axios = require('axios'), since = new Date(Date.now() - 4 * 86400e3).toISOString();
           b = await stDb.seedFromShopify(db, async (url) => {
             const resp = await axios.get(url, { headers: { 'X-Shopify-Access-Token': token }, timeout: 20000 });
-            const next = /<([^>]+)>;s*rel="next"/.exec(String(resp.headers.link || ''));
+            const next = /<([^>]+)>;\s*rel="next"/.exec(String(resp.headers.link || ''));
             return { orders: (resp.data && resp.data.orders) || [], next: next ? next[1] : null };
           }, `https://${store}/admin/api/${ver}/orders.json?status=any&fulfillment_status=shipped&limit=250&fields=id,fulfillments&updated_at_min=${encodeURIComponent(since)}`).catch(e => { console.error('[ShipTrack] Shopify seed failed:', e.message); return { from_shopify: 0 }; });
         }
@@ -988,6 +988,65 @@ if (process.env.SHIPROCKET_EMAIL) {
   };
   setTimeout(shipTrackTick, 20000);
   setInterval(shipTrackTick, 60 * 1000);
+}
+
+// Zenjeevani Daily Ops, the Google Sheet's tabs inside the CRM (lib/opsSheet.js). Every minute: the sheet's history is copied in once; an Hourly Orders row
+// every hour (orders since the previous row); at 10 AM the MORNING rows and at 8 PM the EOD rows of the Delivery Dashboard and Daily Dashboard, once each.
+// The delivery rows read the shipment tracker, so they are made only where the Shiprocket login exists. OPS_SHEET=off stops it.
+{
+  const ops = require('./lib/opsSheet');
+  let opsReady = false, opsBusy = false;
+  const istNow = () => { const s = new Date(Date.now() + 19800000).toISOString(); return { day: s.slice(0, 10), hour: Number(s.slice(11, 13)), minute: Number(s.slice(14, 16)) }; };
+  const opsTick = async () => {
+    if (String(process.env.OPS_SHEET || 'on').toLowerCase() === 'off' || opsBusy) return;
+    opsBusy = true;
+    try {
+      if (!opsReady) {
+        await ops.ensureTables(db);
+        const h = await ops.importHistory(db, require('./lib/opsSheetHistory.json'));
+        if (h.imported) console.log('[OpsSheet] copied ' + h.imported + ' rows from the Google Sheet');
+        opsReady = true;
+      }
+      const t = istNow();
+      // Hourly Orders: one row per clock hour, made at :11 like the sheet's trigger, covering everything since the previous row.
+      if (t.minute >= 11) {
+        const hourStart = new Date(Date.parse(t.day + 'T' + String(t.hour).padStart(2, '0') + ':00:00+05:30'));
+        const done = await db("SELECT 1 FROM ops_sheet_rows WHERE tab = 'hourly' AND ts >= $1 LIMIT 1", [hourStart]);
+        if (!done.length) {
+          const last = await db("SELECT MAX(ts) AS ts FROM ops_sheet_rows WHERE tab = 'hourly'");
+          const now = new Date(), since = last[0].ts && now - new Date(last[0].ts) < 6 * 3600e3 ? new Date(last[0].ts) : new Date(now - 3600e3);
+          const x = await ops.hourlyRow(db, since, now);
+          await db("INSERT INTO ops_sheet_rows (tab, day, report, ts, cells, source) VALUES ('hourly', $1, NULL, $2, $3, 'crm')",
+            [t.day, now, JSON.stringify([now.toISOString(), x.total, x.cod, x.prepaid, x.revenue])]);
+        }
+      }
+      // 10 AM and 8 PM rows (made within two hours of the time, never later, so a restart at night does not invent a morning row).
+      const slot = t.hour >= 10 && t.hour < 12 ? 'MORNING' : t.hour >= 20 && t.hour < 22 ? 'EOD' : null;
+      if (slot && process.env.SHIPROCKET_EMAIL) {
+        const dType = slot === 'MORNING' ? 'MORNING_DELIVERY' : 'EOD_DELIVERY';
+        const have = await db("SELECT report FROM ops_sheet_rows WHERE source = 'crm' AND day = $1 AND report IN ($2, $3)", [t.day, dType, slot]);
+        const got = new Set(have.map(r => r.report));
+        if (!got.has(dType) || !got.has(slot)) {
+          const stDb = require('./lib/shipTrackDb');
+          await stDb.ensureTables(db);
+          const rows = await stDb.rowsFor(db, t.day);
+          if (!got.has(dType)) await ops.saveRow(db, 'delivery', t.day, dType, ops.deliveryRow(rows, t.day, dType));
+          if (!got.has(slot)) {
+            const oDay = slot === 'MORNING' ? new Date(Date.parse(t.day + 'T00:00:00Z') - 86400e3).toISOString().slice(0, 10) : t.day;
+            const o = await db(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE UPPER(COALESCE(payment_method,'')) = 'COD')::int AS cod FROM orders_master
+                WHERE COALESCE(shopify_created_at, created_at) >= ($1 || ' 00:00:00+05:30')::timestamptz AND COALESCE(shopify_created_at, created_at) < ($1 || ' 00:00:00+05:30')::timestamptz + interval '1 day'`, [oDay]);
+            let conf = null;
+            try { conf = app.locals.opsLedgerDay ? await app.locals.opsLedgerDay(oDay) : null; } catch (e) { console.error('[OpsSheet] ledger failed:', e.message); }
+            await ops.saveRow(db, 'daily', t.day, slot, ops.dailyRow(rows, t.day, slot, { total: o[0].total, cod: o[0].cod, prepaid: o[0].total - o[0].cod }, conf));
+          }
+          console.log('[OpsSheet] ' + slot + ' rows made for ' + t.day);
+        }
+      }
+    } catch (e) { console.error('[OpsSheet] tick failed:', e.message); }
+    finally { opsBusy = false; }
+  };
+  setTimeout(opsTick, 30000);
+  setInterval(opsTick, 60 * 1000);
 }
 
 // Enrich Shiprocket orders with DB phone numbers (Shiprocket masks them)
