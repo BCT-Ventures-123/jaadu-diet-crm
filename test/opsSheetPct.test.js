@@ -21,7 +21,11 @@ const rows = [].concat(many(90, 1, true), many(20, 1, false), many(10, 2, true),
 
 test('headers: a % column right after each Delivered column', () => {
   const h = ops.DELIVERY_VIEW_HEADERS, at = (x) => h.indexOf(x);
-  assert.strictEqual(h.length, 42 + 12);
+  assert.strictEqual(h.length, 42 + 24);
+  assert.strictEqual(at('COD Went Out 1st'), at('COD Del 1st') - 1);
+  assert.strictEqual(at('COD Went Out'), at('COD Delivered') - 1);
+  assert.strictEqual(at('Total Went Out'), at('Total Delivered') - 1);
+  assert.ok(h.includes('COD OFD (still out)'));
   for (const [a, b] of [['COD Delivered', 'COD Del %'], ['Total Delivered', 'Total Del %'], ['COD Del 1st', 'COD Del 1st %'], ['COD Del 3rd+', 'COD Del 3rd+ %'],
     ['Prepaid Del 2nd', 'Prepaid Del 2nd %'], ['Combined Del 1st', 'Combined Del 1st %']]) assert.strictEqual(at(b), at(a) + 1, b);
 });
@@ -29,13 +33,18 @@ test('headers: a % column right after each Delivered column', () => {
 test('owner example: 81.8% / 33.3% / 10.0% and the COD total', () => {
   const v = ops.deliveryView(ops.deliveryRow(rows, DAY, 'EOD_DELIVERY')), h = ops.DELIVERY_VIEW_HEADERS, c = (x) => v[h.indexOf(x)];
   assert.strictEqual(c('COD Del 1st'), 90);
-  assert.strictEqual(c('COD Del 1st %'), '81.8% (90/110)');
-  assert.strictEqual(c('COD Del 2nd %'), '33.3% (10/30)');
-  assert.strictEqual(c('COD Del 3rd+ %'), '10.0% (1/10)');
-  assert.strictEqual(c('COD Del %'), '67.3% (101/150)');
-  assert.strictEqual(c('Prepaid Del 1st %'), '80.0% (8/10)');
-  assert.strictEqual(c('Combined Del 1st %'), '81.7% (98/120)');
-  assert.strictEqual(c('Total Del %'), '68.1% (109/160)');
+  assert.strictEqual(c('COD Went Out 1st'), 110);
+  assert.strictEqual(c('COD Went Out 2nd'), 30);
+  assert.strictEqual(c('COD Went Out 3rd+'), 10);
+  assert.strictEqual(c('COD Went Out'), 150);
+  assert.strictEqual(c('Total Went Out'), 160);
+  assert.strictEqual(c('COD Del 1st %'), '81.8%');
+  assert.strictEqual(c('COD Del 2nd %'), '33.3%');
+  assert.strictEqual(c('COD Del 3rd+ %'), '10.0%');
+  assert.strictEqual(c('COD Del %'), '67.3%');
+  assert.strictEqual(c('Prepaid Del 1st %'), '80.0%');
+  assert.strictEqual(c('Combined Del 1st %'), '81.7%');
+  assert.strictEqual(c('Total Del %'), '68.1%');
 });
 
 test('never above 100%, morning and old sheet rows stay blank', () => {
