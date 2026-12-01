@@ -1531,6 +1531,30 @@ module.exports = function mountCcRoutes(app, deps) {
     const legacy = funnelLib.build(rows, touches, 'overall');
     return { led, rows, touches, summary, prepaid, now, checks: ledgerLib.checks(summary, { legacy, sheet_rows: sheetRows }), age: ledgerLib.byAge(led, now) };
   }
+  // ===================== ZENJEEVANI DAILY OPS (owner 2026-12-01): the Apps Script sheet, inside the CRM =====================
+  // One day (India time): orders by hour, COD confirmation of that day's orders (the same ledger as every other page), and deliveries from the shipment tracker
+  // (lib/shipTrack.js: every courier scan of every AWB, so 1st / 2nd / 3rd attempts are real and no rate can pass 100 percent). Admin and Aman.
+  app.get('/api/cc/ops/zenjeevani', async (req, res) => {
+    try {
+      if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');
+      const day = /^d{4}-d{2}-d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : istToday();
+      const r = parseRange({ from: day, to: day });
+      const COD = `(UPPER(COALESCE(payment_method,'')) = 'COD' AND converted_to_prepaid IS NOT TRUE)`;
+      const hours = await db(`SELECT EXTRACT(HOUR FROM (COALESCE(shopify_created_at, created_at) AT TIME ZONE 'Asia/Kolkata'))::int AS hour, COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE ${COD})::int AS cod, COUNT(*) FILTER (WHERE NOT ${COD})::int AS prepaid, COALESCE(SUM(total_price), 0)::float AS revenue
+        FROM orders_master WHERE COALESCE(shopify_created_at, created_at) >= $1 AND COALESCE(shopify_created_at, created_at) < $2 GROUP BY 1 ORDER BY 1`, [r.start, r.end]);
+      const sum = (k) => hours.reduce((a, h) => a + Number(h[k] || 0), 0);
+      const L = await loadLedger(r, false), d = require('./lib/ledger').byDay(L.led).find(x => x.day === day) || { leads: 0, confirmed: 0, cancelled: 0, not_confirmed: 0, connected: 0, attempted: 0 };
+      const stDb = require('./lib/shipTrackDb');
+      let delivery = null, trackerError = null;
+      try { await stDb.ensureTables(db); delivery = require('./lib/shipTrack').report(await stDb.rowsFor(db, day), day, new Date()); } catch (e) { trackerError = e.message; }
+      res.json({ day, today: day === istToday(), generated_at: new Date().toISOString(),
+        orders: { total: sum('total'), cod: sum('cod'), prepaid: sum('prepaid'), revenue: Math.round(sum('revenue')), by_hour: hours },
+        cod_confirmation: { orders: d.leads, confirmed: d.confirmed, cancelled: d.cancelled, open: d.not_confirmed, attempted: d.attempted, reached: d.connected,
+          confirmed_pct: d.leads ? Math.round(d.confirmed * 1000 / d.leads) / 10 : null, note: 'Real COD tea orders of this day only (no test, prepaid or under-minimum orders), as on every CRM page.' },
+        delivery, tracker_error: trackerError, shiprocket_configured: !!process.env.SHIPROCKET_EMAIL });
+    } catch (err) { sendError(res, err); }
+  });
   app.get('/api/cc/ledger', async (req, res) => {
     try {
       if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');

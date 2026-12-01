@@ -956,6 +956,38 @@ if (process.env.SHIPROCKET_EMAIL) {
   setTimeout(() => shiprocket.refreshOrderCache().catch(e => console.error('[Shiprocket] Startup cache error:', e.message)), 5000);
   // WhatsApp shipping messages (lib/waNotify.js): every 5 minutes note which orders the latest scan found out for delivery or undelivered. Only writes a small table; nothing is sent from here.
   setInterval(() => require('./lib/waNotify').syncFromShiprocket(db, shiprocket.getLists()).catch(e => console.error('[WA] courier sync failed:', e.message)), 5 * 60 * 1000);
+  // Shipment tracker for Zenjeevani Daily Ops (lib/shipTrackDb.js): every minute it asks Shiprocket about the shipments not finished yet and keeps every scan.
+  // Writes only its own table. SHIP_TRACK=off stops it.
+  const stDb = require('./lib/shipTrackDb');
+  let stBusy = false, stReady = false, stSeededAt = 0;
+  const shipTrackTick = async () => {
+    const s = stDb.settings();
+    if (!s.on || stBusy) return;
+    stBusy = true;
+    try {
+      if (!stReady) { await stDb.ensureTables(db); stReady = true; }
+      if (Date.now() - stSeededAt > 30 * 60 * 1000) {
+        stSeededAt = Date.now();
+        const a = await stDb.seed(db, s);
+        let b = { from_shopify: 0 };
+        const store = process.env.SHOPIFY_STORE_DOMAIN, token = process.env.SHOPIFY_ACCESS_TOKEN, ver = process.env.SHOPIFY_API_VERSION || '2024-10';
+        if (store && token) {
+          const axios = require('axios'), since = new Date(Date.now() - 4 * 86400e3).toISOString();
+          b = await stDb.seedFromShopify(db, async (url) => {
+            const resp = await axios.get(url, { headers: { 'X-Shopify-Access-Token': token }, timeout: 20000 });
+            const next = /<([^>]+)>;s*rel="next"/.exec(String(resp.headers.link || ''));
+            return { orders: (resp.data && resp.data.orders) || [], next: next ? next[1] : null };
+          }, `https://${store}/admin/api/${ver}/orders.json?status=any&fulfillment_status=shipped&limit=250&fields=id,fulfillments&updated_at_min=${encodeURIComponent(since)}`).catch(e => { console.error('[ShipTrack] Shopify seed failed:', e.message); return { from_shopify: 0 }; });
+        }
+        if (a.from_crm || b.from_shopify) console.log(`[ShipTrack] new AWBs: ${a.from_crm} from the CRM, ${b.from_shopify} from Shopify`);
+      }
+      const r = await stDb.batch(db, (awb) => shiprocket.apiGet('/courier/track/awb/' + encodeURIComponent(awb), 20000), s);
+      if (r.asked) console.log(`[ShipTrack] asked ${r.asked}: ${r.ok} tracked, ${r.not_found} not found, ${r.failed} failed`);
+    } catch (e) { console.error('[ShipTrack] round failed:', e.message); }
+    finally { stBusy = false; }
+  };
+  setTimeout(shipTrackTick, 20000);
+  setInterval(shipTrackTick, 60 * 1000);
 }
 
 // Enrich Shiprocket orders with DB phone numbers (Shiprocket masks them)
