@@ -1587,6 +1587,26 @@ module.exports = function mountCcRoutes(app, deps) {
           scans_that_day: (r.events || []).filter(e => e.at && ist(e.at).slice(0, 10) === day).map(e => ist(e.at).slice(11) + ' ' + (e.status || '-') + ' | ' + e.text) }; }) });
     } catch (err) { sendError(res, err); }
   });
+  // Delivery Attempts report (owner 2026-12-02): orders by the day they were placed, day by day and in any number of free date groups (lib/deliveryAttempts.js).
+  // groups = JSON [{ label, from, to }]; from / to = the day-wise range. /download gives the same numbers as an Excel file.
+  const attemptsReport = async (req) => {
+    if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');
+    const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+    let groups = []; try { groups = JSON.parse(String(req.query.groups || '[]')); } catch (e) { throw new HttpError(400, 'groups must be JSON'); }
+    await require('./lib/shipTrackDb').ensureTables(db);
+    return require('./lib/deliveryAttemptsDb').report(db, { from: day(req.query.from), to: day(req.query.to), groups });
+  };
+  app.get('/api/cc/ops/attempts', async (req, res) => {
+    try { res.json(await attemptsReport(req)); } catch (err) { sendError(res, err); }
+  });
+  app.get('/api/cc/ops/attempts/download', async (req, res) => {
+    try {
+      const rep = await attemptsReport(req), wb = require('./lib/deliveryAttemptsXlsx').build(require('exceljs'), rep);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="Delivery_Attempts_${istToday()}.xlsx"`);
+      await wb.xlsx.write(res); res.end();
+    } catch (err) { console.error('[Ops] attempts download error:', err.message); if (!res.headersSent) sendError(res, err); }
+  });
   // One AWB asked LIVE from Shiprocket: every raw scan, how the CRM reads each scan, and what the CRM has stored. For checking the numbers by hand.
   app.get('/api/cc/ops/verify', async (req, res) => {
     try {
