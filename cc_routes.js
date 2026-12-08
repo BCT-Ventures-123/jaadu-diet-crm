@@ -32,6 +32,8 @@ const channelsLib = require('./lib/channels');
 const scoreLib = require('./lib/scorecard');
 const { attachRisk } = require('./lib/risk');
 const riskConfig = require('./lib/riskConfig');
+const flowLib = require('./lib/ccFlow');
+const flowDb = require('./lib/ccFlowDb');
 
 const COOKIE = 'jd_session';
 const SESSION_HOURS = Number(process.env.SESSION_HOURS || 12);
@@ -240,6 +242,8 @@ module.exports = function mountCcRoutes(app, deps) {
       // One owner per lead: a lead the IVR (or the WhatsApp wait) is holding is not shown to the call centre, so nobody calls what the IVR has. A person can still open one by order number: that takes it over.
       const rows = await db(`SELECT v.* FROM v_cc_fresh_leads v JOIN orders_master o ON o.id = v.id WHERE COALESCE(o.shopify_created_at, o.created_at) >= $1::timestamptz
         AND NOT (COALESCE(o.lead_locked_by, '') IN ('IVR', 'WHATSAPP') AND COALESCE(o.lead_locked_at > NOW() - INTERVAL '15 minutes', FALSE))`, [cfg.CALLING_STARTED_ON + 'T00:00:00+05:30']);
+      // Fast flow (lib/ccFlow.js): an order that already shows in Call now or in the Call centre backlog is not listed here a second time.
+      try { const fl = await flowDb.lists(db, new Date()); if (fl.active) { const hide = new Set([...fl.live, ...fl.backlog].map(r => r.id)); for (let i = rows.length - 1; i >= 0; i--) if (hide.has(rows[i].id)) rows.splice(i, 1); } } catch (e) { console.error('[Flow] Fresh list not filtered:', e.message); }
       const withRisk = await attachRisk(db, rows);
       const dnp = await dnpMap(rows.map(r => r.id));
       const extra = new Map((await db('SELECT id, address_fixed, shopify_created_at FROM orders_master WHERE id = ANY($1)', [rows.map(r => r.id)])).map(e => [e.id, e]));
@@ -263,6 +267,34 @@ module.exports = function mountCcRoutes(app, deps) {
     try { res.json(await db('SELECT * FROM v_cc_scheduled_callbacks')); } catch (err) { sendError(res, err); }
   });
 
+  // ---------------------------------------------------------------- FAST FLOW (Call now + Call centre backlog, lib/ccFlow.js)
+  // Same row shape as the Fresh list (risk, DNP, smart-queue fields) so the page's buttons and the shared action dialog work unchanged. The agent's phone link posts the dial first, so the report knows when each call started.
+  async function shapeFlowRows(list) {
+    if (!list.length) return [];
+    const ids = list.map(r => r.id), withRisk = await attachRisk(db, list), dnp = await dnpMap(ids), now = new Date();
+    return withRisk.map(l => ({ ...l, assigned_to: 'CC', dnp: dnpStatus(dnp.get(l.id) || [], now), callback_badge: callbackBadge(l, now) }));
+  }
+  app.get('/api/cc/flow/lists', async (req, res) => {
+    try {
+      const out = await flowDb.lists(db, new Date());
+      res.json({ ...out, live: await shapeFlowRows(out.live), backlog: await shapeFlowRows(out.backlog) });
+    } catch (err) { sendError(res, err); }
+  });
+  app.post('/api/cc/flow/dial', async (req, res) => {
+    try {
+      const id = req.body?.order_id;
+      if (!UUID_RE.test(String(id))) throw new HttpError(400, 'Invalid order_id');
+      res.json(await flowDb.logDial(db, id, req.agent.display_name));
+    } catch (err) { sendError(res, err); }
+  });
+  // Admin: the two flow reports. ?from=YYYY-MM-DD&to=YYYY-MM-DD (India dates; default today).
+  app.get('/api/admin/flow/report', async (req, res) => {
+    try {
+      const r = parseRange(req.query), { rows, s } = await flowDb.reportRows(db, r), now = new Date();
+      const rep = flowLib.buildReports(rows, s, now);
+      res.json({ from: r.from, to: r.to, flow_from: s.flowFrom, flow_to: new Date(s.flowTo.getTime() - 864e5), active: flowLib.active(now, s), generated_at: now.toISOString(), ...rep });
+    } catch (err) { sendError(res, err); }
+  });
   // ---------------------------------------------------------------- LOCKS
   app.post('/api/cc/lead/lock', async (req, res) => {
     try {

@@ -19,7 +19,7 @@ module.exports = function setup({ db, dbOne, client = nin.createClient() }) {
     res.status(status === 0 ? 502 : status).json({ error: err && err.message ? String(err.message).slice(0, 300) : 'Server error' });
   };
   const user = (status, message) => Object.assign(new Error(message), { status, userFacing: true });
-  const needConfig = () => { if (!S().configured) throw user(503, '9ance is not set up yet (NINEANCE_EMAIL / NINEANCE_PASSWORD are missing).'); };
+  const needConfig = () => { if (!S().configured) throw user(503, '9ance is not set up yet (NINEANCE_JWT / NINEANCE_SERVICE_TOKEN are missing).'); };
 
   async function tick() {
     if (!S().configured || tick.busy) return;

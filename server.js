@@ -359,6 +359,9 @@ async function routeOrder(shopifyOrderId) {
   const s = apLib.settings();
   { const off = await teamLeaveToday(), tl = require('./lib/teamLeave'), to = tl.receiver(off);
     if (to) return { assigned_to: to, route_percent: ((shopifyOrderId % 10000) % 100) + 1, leave: off, reason: tl.label(off) }; }
+  // Call-centre fast flow (lib/ccFlow.js, owner 2026-12-08): after 18:30 and before 08:57 India time, and all of Saturday, go to Aman; Sunday daytime and call-centre hours go to the call centre. Only while the flow is switched on and inside its dates.
+  { const fl = require('./lib/ccFlow'), r = fl.routeFor(new Date(), fl.settings());
+    if (r) return { assigned_to: r.assigned_to, route_percent: ((shopifyOrderId % 10000) % 100) + 1, reason: r.reason }; }
   if (s.mode === 'off') return legacyRouteOrder(shopifyOrderId);
   const pct = ((shopifyOrderId % 10000) % 100) + 1;
   if (s.mode === 'on') {
