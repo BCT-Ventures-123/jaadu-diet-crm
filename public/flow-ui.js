@@ -1,0 +1,114 @@
+/* Call-centre fast flow screens, shared by cc-crm.html and aman-crm.html (rules: lib/ccFlow.js).
+   Adds two tabs: "Call now" (new orders with their order time, the next call and a live countdown) and "Call centre backlog" (everything still open after 2 calls, the next day, or the 6:30 PM sweep).
+   Nothing is shown while the flow is off or outside its dates. The phone link records the dial before it rings, so the admin report knows when each call started. */
+(function () {
+  var TZ = 'Asia/Kolkata', STATE = null, TIMER = null, MANUAL = false, AUTOSWITCHED = false;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function hm(s) { return s ? new Date(s).toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: true }) : '—'; }
+  function fmt(s) { return window.CRMX ? CRMX.fmtDate(s) : new Date(s).toLocaleString('en-IN'); }
+  function clock(ms) { var a = Math.abs(Math.round(ms / 1000)), m = Math.floor(a / 60), s = a % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
+  function api(path, body) {
+    var opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    return fetch(path, opt).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || ('Error ' + r.status)); return d; }); });
+  }
+
+  var css = '.fw-banner{margin:0 24px 12px;padding:10px 14px;border-radius:10px;font-size:0.875rem;font-weight:700;border:1px solid var(--ds-brand);background:rgba(99,102,241,.14);color:var(--ds-text)}' +
+    '.fw-steps{margin:0 24px 10px;font-size:0.75rem;color:var(--ds-muted)}' +
+    '.fw-cd{display:inline-block;min-width:74px;text-align:center;border-radius:8px;padding:4px 9px;font-weight:800;font-variant-numeric:tabular-nums;background:rgba(16,185,129,.16);color:var(--ds-brand)}' +
+    '.fw-cd.soon{background:rgba(245,158,11,.2);color:var(--ds-warn-ink)}.fw-cd.late{background:rgba(239,68,68,.2);color:var(--ds-danger)}' +
+    '.fw-step{display:inline-block;border-radius:6px;padding:2px 8px;font-size:0.75rem;font-weight:800;background:var(--ds-brand);color:#04170f}' +
+    '.fw-why{display:inline-block;border-radius:6px;padding:2px 8px;font-size:0.75rem;font-weight:700;background:var(--ds-surface-2);color:var(--ds-muted);border:1px solid var(--ds-border)}' +
+    '.fw-lock{font-size:0.75rem;color:var(--ds-warn-ink);font-weight:700}';
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+
+  function build() {
+    var bar = document.querySelector('.tabs-bar');
+    if (!bar || $('flowTabNow')) return !!$('flowTabNow');
+    var first = bar.querySelector('.tab');
+    function tab(key, label, id) {
+      var t = document.createElement('div'); t.className = 'tab'; t.id = id; t.setAttribute('data-tab', key); t.style.display = 'none';
+      t.innerHTML = label + ' <span class="count" id="' + id + 'N">0</span>';
+      bar.insertBefore(t, first); return t;
+    }
+    var tNow = tab('flownow', 'Call now', 'flowTabNow'), tBack = tab('flowback', 'Call centre backlog', 'flowTabBack');       // Call now first, the backlog second, then the page's own tabs
+    var anchor = document.querySelector('.tab-content');
+    function pane(key, inner) { var d = document.createElement('div'); d.className = 'tab-content'; d.id = 'tab-' + key; d.innerHTML = inner; anchor.parentNode.insertBefore(d, anchor); }
+    var head = '<thead><tr><th>Order time</th><th>Order</th><th>Customer</th><th>Phone</th><th>Next</th><th>Timer</th><th>Calls</th><th>Amount</th><th>Address</th><th>Actions</th></tr></thead>';
+    pane('flownow', '<div id="flowBanner"></div><div class="fw-steps" id="flowSteps"></div><div class="toolbar"><span class="toolbar-info" id="flowNowInfo">Loading…</span><button class="btn-refresh" onclick="FlowUI.refresh()">Refresh</button></div>' +
+      '<div class="table-wrap"><table>' + head + '<tbody id="flowNowBody"></tbody></table></div>');
+    pane('flowback', '<div id="flowBanner2"></div><div class="toolbar"><span class="toolbar-info" id="flowBackInfo">Loading…</span><button class="btn-refresh" onclick="FlowUI.refresh()">Refresh</button></div>' +
+      '<div class="table-wrap"><table>' + head.replace('<th>Next</th><th>Timer</th>', '<th>Why here</th><th>Callback</th>') + '<tbody id="flowBackBody"></tbody></table></div>');
+    [tNow, tBack].forEach(function (t) {
+      t.addEventListener('click', function () {
+        MANUAL = true;
+        document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
+        document.querySelectorAll('.tab-content').forEach(function (x) { x.classList.remove('active'); });
+        t.classList.add('active'); $('tab-' + t.getAttribute('data-tab')).classList.add('active');
+      });
+    });
+    // the other tabs must also hide our panes (the pages' own handlers only know their own tabs)
+    document.querySelectorAll('.tab').forEach(function (t) { if (t.id === 'flowTabNow' || t.id === 'flowTabBack') return; t.addEventListener('click', function () { MANUAL = true; $('tab-flownow').classList.remove('active'); $('tab-flowback').classList.remove('active'); $('flowTabNow').classList.remove('active'); $('flowTabBack').classList.remove('active'); }); });
+    return true;
+  }
+
+  var WHY = { two_calls_done: 'Two calls done', older_order: 'From an earlier day', after_close: 'Day sweep (6:30 PM)' };
+  function phone(d) { return '<a href="tel:' + esc(d.customer_phone) + '"' + (window.CC_DIALER ? ' data-call="' + esc(d.id) + '"' : '') + ' data-flow-order="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a>'; }
+  function common(d) {
+    return '<td>' + esc(fmt(d.order_at || d.created_at)) + '</td><td><div class="order-id">' + esc(d.order_name || '') + '</div><div class="sub-text">' + esc(d.payment_method || '') + '</div></td>' +
+      '<td>' + esc(d.customer_name || '—') + (d.lead_locked_by && d.lead_locked_by !== 'WHATSAPP' ? '<div class="fw-lock">' + esc(d.lead_locked_by) + ' is on it</div>' : '') + '</td><td>' + phone(d) + '</td>';
+  }
+  function tail(d) { return '<td>' + (window.CRMX ? CRMX.buttons(d) : '') + '</td>'; }
+  function mid(d) { return '<td><strong>₹' + esc(d.total_price) + '</strong></td><td class="addr">' + (window.CRMX ? CRMX.addrCell(d) : esc(d.shipping_city || '')) + '</td>'; }
+
+  function render() {
+    if (!STATE || !build()) return;
+    var on = !!STATE.active;
+    $('flowTabNow').style.display = on ? '' : 'none'; $('flowTabBack').style.display = on ? '' : 'none';
+    if (!on) { ['flownow', 'flowback'].forEach(function (k) { $('tab-' + k).classList.remove('active'); }); return; }
+    if (window.CRMX) { CRMX.register(STATE.live); CRMX.register(STATE.backlog); }
+    $('flowTabNowN').textContent = STATE.live.length; $('flowTabBackN').textContent = STATE.backlog.length;
+    var b = STATE.banner ? '<div class="fw-banner">' + esc(STATE.banner.text) + '</div>' : '';
+    $('flowBanner').innerHTML = b; $('flowBanner2').innerHTML = b;
+    var s = STATE.steps;
+    $('flowSteps').textContent = 'Every new order: WhatsApp at once, call 1 at ' + s.call1_min + ' min, second WhatsApp at ' + s.wa2_min + ' min, call 2 at ' + s.call2_min + ' min. Still open after call 2: it moves to the Call centre backlog.' + (STATE.callbacks_waiting ? ' ' + STATE.callbacks_waiting + ' order(s) wait for their callback time.' : '');
+    $('flowNowInfo').textContent = STATE.live.length + ' new order(s) to call · ' + new Date().toLocaleTimeString();
+    $('flowNowBody').innerHTML = STATE.live.length ? STATE.live.map(function (d) {
+      var f = d.flow, due = new Date(f.due).getTime();
+      return '<tr>' + common(d) + '<td><span class="fw-step">Call ' + f.step + '</span><div class="sub-text">due ' + hm(f.due) + '</div></td>' +
+        '<td><span class="fw-cd" data-due="' + due + '">…</span><div class="sub-text">order ' + hm(f.t0) + '</div></td><td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
+    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">No new order waiting</div>New orders appear here the moment they arrive.</div></td></tr>';
+    $('flowBackInfo').textContent = STATE.backlog.length + ' open order(s) · after 2 calls, from an earlier day, or left at 6:30 PM · ' + new Date().toLocaleTimeString();
+    $('flowBackBody').innerHTML = STATE.backlog.length ? STATE.backlog.map(function (d) {
+      return '<tr>' + common(d) + '<td><span class="fw-why">' + esc(WHY[d.flow.reason] || d.flow.reason) + '</span></td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' : '—') + '</td>' +
+        '<td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
+    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Backlog is clear</div></div></td></tr>';
+    tick();
+    // the last hour: work only the backlog (switch once, the agent can still go back)
+    if (STATE.banner && STATE.banner.mode === 'backlog_only' && !MANUAL && !AUTOSWITCHED) { AUTOSWITCHED = true; $('flowTabBack').click(); MANUAL = false; }
+  }
+
+  function tick() {
+    var now = Date.now();
+    document.querySelectorAll('.fw-cd[data-due]').forEach(function (el) {
+      var ms = Number(el.getAttribute('data-due')) - now;
+      el.textContent = ms >= 0 ? clock(ms) : 'late ' + clock(ms);
+      el.className = 'fw-cd' + (ms < 0 ? ' late' : ms <= 60000 ? ' soon' : '');
+    });
+  }
+
+  function refresh() {
+    return api('/api/cc/flow/lists').then(function (d) { STATE = d; render(); }).catch(function () { /* the other lists keep working */ });
+  }
+
+  // Record the moment the agent presses Call (the page's own dialler still places the call).
+  document.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[data-flow-order]') : null;
+    if (a) api('/api/cc/flow/dial', { order_id: a.getAttribute('data-flow-order') }).catch(function () {});
+  }, true);
+
+  window.FlowUI = { refresh: refresh };
+  // every save on the page reloads the lists: reload these too
+  if (typeof window.loadAll === 'function') { var la = window.loadAll; window.loadAll = function () { refresh(); return la.apply(this, arguments); }; }
+  refresh(); setInterval(refresh, 15000); TIMER = setInterval(tick, 1000);
+})();

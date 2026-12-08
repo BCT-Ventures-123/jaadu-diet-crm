@@ -56,6 +56,7 @@
   <div class="tab" data-p="agents">Agents</div>
   <div class="tab" data-p="dnc">Do-not-call</div>
   <div class="tab" data-p="log">Call log</div>
+  <div class="tab" data-p="flow">Fast flow</div>
   <div class="tab" data-p="callyzer">Call tracking</div>
   <div class="tab" data-p="reports">ROI</div>
 </div>
@@ -89,7 +90,20 @@
   <div class="filters" id="f-log"></div>
   <div class="tw"><table id="l-table"></table></div>
 </div>
-<div class="pane" id="p-callyzer">
+<div class="pane" id="p-flow">
+  <div class="filters">
+    <div><label>From</label><input type="date" id="fl-from"></div>
+    <div><label>To</label><input type="date" id="fl-to"></div>
+    <button class="btn" onclick="loadFlow()">Apply</button>
+    <button class="btn alt" onclick="flowCsv(1)">Report 1 CSV</button>
+    <button class="btn alt" onclick="flowCsv(2)">Report 2 CSV</button>
+  </div>
+  <div id="fl-note" style="font-size:0.75rem;color:var(--muted);margin:6px 0 12px"></div>
+  <h3>Report 1 - every order: first call and who confirmed</h3>
+  <div class="cards" id="fl-c1"></div><div class="tw"><table id="fl-t1"></table></div>
+  <h3>Report 2 - the first 10 minutes after the order time</h3>
+  <div class="cards" id="fl-c2"></div><div class="tw"><table id="fl-t2"></table></div>
+</div><div class="pane" id="p-callyzer">
   <div class="filters" id="f-cz">
     <div><label>From</label><input type="date" id="cz-from"></div>
     <div><label>To</label><input type="date" id="cz-to"></div>
@@ -374,7 +388,7 @@ async function czLoadStats() {
 async function czLoadStatus() {
   try {
     var s = await api('/api/admin/9ance/status');
-    if (!s.configured) { $('cz-status').innerHTML = '<div class="msg bad">9ance is not set up: add NINEANCE_EMAIL and NINEANCE_PASSWORD in Railway (web service), then redeploy.</div>'; return; }
+    if (!s.configured) { $('cz-status').innerHTML = '<div class="msg bad">9ance is not set up: add NINEANCE_JWT and NINEANCE_SERVICE_TOKEN (or NINEANCE_EMAIL and NINEANCE_PASSWORD) in Railway (web service), then redeploy.</div>'; return; }
     var a = s.agents || {}, c = s.calls || {};
     $('cz-status').innerHTML = '<div class="msg ' + (s.last_error ? 'bad' : 'ok') + '">9ance connected to ' + esc(s.base) + '. Agents: ' + (a.total || 0) + ' (' + (a.mapped || 0) + ' mapped). Calls stored: ' + (c.n || 0) +
       '. Last history sync: ' + (s.last_sync_at ? fmt(s.last_sync_at) : 'not yet') + (s.last_error ? '. Last error: ' + esc(s.last_error) : '') + '</div>';
@@ -499,12 +513,47 @@ function downloadReport() {
   });
 }
 
+// ---- fast flow reports (call centre: 3 min call, 10 min window) ------------
+var FLOW = null, flowLoaded = false;
+var FL_BY = { whatsapp: 'WhatsApp', call_centre: 'Call centre', aman: 'Aman', ivr: 'IVR', other: 'Other' };
+var FL_CALLED = { within_3_min: 'Within 3 min', within_5_min: '3 to 5 min', later: 'Later than 5 min', not_called: 'Not called' };
+function flHm(s) { return s ? new Date(s).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '—'; }
+function flDur(s) { if (s === null || s === undefined) return '—'; return Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
+async function loadFlow() {
+  if (!$('fl-from').value) { $('fl-from').value = today(); $('fl-to').value = today(); }
+  $('fl-note').innerHTML = '<span class="spin"></span> Loading…';
+  try {
+    var d = await api('/api/admin/flow/report?from=' + $('fl-from').value + '&to=' + $('fl-to').value); FLOW = d;
+    $('fl-note').textContent = 'Flow days ' + d.flow_from.slice(0, 10) + ' to ' + d.flow_to.slice(0, 10) + (d.active ? ' (running)' : ' (not running now)') + '. Real COD tea orders given to the call centre; no test orders. "Called" counts from the moment the agent pressed Call (or the 9ance record); until a dial is recorded, the time the result was saved is used.';
+    function card(v, l) { return '<div class="card"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
+    var a = d.report1.totals, b = d.report2.totals;
+    $('fl-c1').innerHTML = card(a.orders, 'Orders') + card(a.called_within_3_min + ' (' + a.within_3_min_pct + '%)', 'Called within 3 min') + card(a.called_within_5_min + ' (' + a.within_5_min_pct + '%)', 'Called within 5 min') + card(a.called_later, 'Called later') + card(a.not_called, 'Not called') +
+      card(a.wa1_sent + ' / ' + a.wa1_within_60s, 'WhatsApp sent / within 60 s') + card(a.confirmed + ' (' + a.confirmed_pct + '%)', 'Confirmed') + card(a.confirmed_by_whatsapp, 'by WhatsApp') + card(a.confirmed_by_call_centre, 'by Call centre') + card(a.confirmed_by_aman + a.confirmed_by_ivr + a.confirmed_by_other, 'by Aman / IVR / other') + card(a.cancelled, 'Cancelled') + card(a.open, 'Still open');
+    table('fl-t1', [['Order', function (r) { return r.order_name; }], ['Order time', function (r) { return flHm(r.order_at); }], ['WhatsApp sent', function (r) { return r.wa1_sent_at ? flHm(r.wa1_sent_at) + ' (' + r.wa1_delay_sec + 's)' : '—'; }],
+      ['First call', function (r) { return r.first_call_at ? flHm(r.first_call_at) : '—'; }], ['After', function (r) { return flDur(r.sec_to_first_call); }], ['Called', function (r) { return FL_CALLED[r.called]; }], ['First result', function (r) { return r.first_result || '—'; }],
+      ['Calls', function (r) { return r.calls_made; }], ['Status', function (r) { return r.status; }], ['Confirmed by', function (r) { return r.confirmed_by ? FL_BY[r.confirmed_by] : '—'; }], ['Decided after', function (r) { return flDur(r.sec_to_decision); }]], d.report1.rows, 'No flow orders in these dates');
+    $('fl-c2').innerHTML = card(b.orders, 'Orders') + card(b.called_in_10_min, 'Called in 10 min') + card(b.calls_in_10_min, 'Calls made in 10 min') + card(b.confirmed_in_10_min + ' (' + b.confirmed_in_10_min_pct + '%)', 'Confirmed in 10 min') +
+      card(b.confirmed_in_10_min_by_whatsapp, 'by WhatsApp') + card(b.confirmed_in_10_min_by_call_centre, 'by Call centre') + card(b.confirmed_in_10_min_by_aman + b.confirmed_in_10_min_by_ivr + b.confirmed_in_10_min_by_other, 'by Aman / IVR / other') +
+      card(b.cancelled_in_10_min, 'Cancelled in 10 min') + card(b.open_after_10_min, 'Open after 10 min') + card(b.still_open_now, 'Still open now') + card(b.in_backlog_now, 'In backlog now');
+    table('fl-t2', [['Order', function (r) { return r.order_name; }], ['Order time', function (r) { return flHm(r.order_at); }], ['Calls in 10 min', function (r) { return r.calls_in_10_min; }], ['After 10 min', function (r) { return r.state_at_10_min === 'open' ? 'Open' : r.state_at_10_min === 'confirmed' ? 'Confirmed' : 'Cancelled'; }],
+      ['By', function (r) { return r.confirmed_by_in_10_min ? FL_BY[r.confirmed_by_in_10_min] : '—'; }], ['Now', function (r) { return r.status_now + (r.confirmed_by_now ? ' (' + FL_BY[r.confirmed_by_now] + ')' : ''); }], ['Backlog now', function (r) { return r.went_to_backlog ? 'Yes' : ''; }]], d.report2.rows, 'No flow orders in these dates');
+  } catch (e) { if (e.message !== 'forbidden' && e.message !== 'login') $('fl-note').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; }
+}
+function flowCsv(n) {
+  if (!FLOW) return;
+  var rows = n === 1 ? FLOW.report1.rows : FLOW.report2.rows; if (!rows.length) return;
+  var keys = Object.keys(rows[0]).filter(function (k) { return k !== 'id'; });
+  var q = function (v) { v = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var csv = keys.join(',') + '\n' + rows.map(function (r) { return keys.map(function (k) { return q(r[k]); }).join(','); }).join('\n');
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'fast-flow-report' + n + '_' + FLOW.from + '_' + FLOW.to + '.csv'; a.click();
+}
 // ---- boot ----------------------------------------------------------------
 document.querySelectorAll('.tab').forEach(function (t) {
   t.onclick = function () {
     document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
     document.querySelectorAll('.pane').forEach(function (x) { x.classList.remove('active'); });
     t.classList.add('active'); $('p-' + t.dataset.p).classList.add('active');
+    if (t.dataset.p === 'flow' && !flowLoaded) { flowLoaded = true; loadFlow(); }
     if (t.dataset.p === 'dnc') loadDnc().catch(function () {});
     if (t.dataset.p === 'agents') loadAgents().catch(function () {});
     if (t.dataset.p === 'callyzer' && !czLoaded) {
