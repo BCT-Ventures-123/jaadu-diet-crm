@@ -13,7 +13,8 @@ module.exports = function setup({ db, dbOne, client = nin.createClient() }) {
   const lastClick = new Map();                                    // order + agent -> time, so a double click cannot ring two calls
 
   const send = (res, err) => {
-    const status = err && err.status >= 400 && err.status < 600 ? (err.status === 401 ? 502 : err.status) : 500;
+    // Our own refusals keep their status. Anything 9ance answers (401, 403, 400 ...) becomes 502: the admin page treats 401/403 from us as "not logged in / not admin" and wipes the screen.
+    const status = err && err.userFacing && err.status >= 400 && err.status < 600 ? err.status : (err && err.status >= 400 ? 502 : 500);
     if (!(err && err.userFacing)) console.error('[9ance]', err && err.message);
     res.status(status === 0 ? 502 : status).json({ error: err && err.message ? String(err.message).slice(0, 300) : 'Server error' });
   };
