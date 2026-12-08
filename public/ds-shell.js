@@ -18,17 +18,23 @@
     { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['callbacks', 'Callbacks']], badge: ['fresh'] },
     { id: 'reports', label: 'Reports', tabs: [['ccreport', 'Daily report'], ['xall', 'Lead workbench']], badge: [] }
   ];
+  // Call-centre fast flow (public/flow-ui.js adds these two tabs; they are hidden while the flow is off). Call centre: first in Work. Aman: after his own lists, so Work still opens on Leads to call.
+  var FLOWKEYS = ['flownow', 'flowback'], FLOWTABS = [['flownow', 'Call now'], ['flowback', 'Call centre backlog']];
+  NAV[0].tabs = PAGE === 'cc' ? FLOWTABS.concat(NAV[0].tabs) : NAV[0].tabs.concat(FLOWTABS);
+  NAV[0].badge = NAV[0].badge.concat(FLOWKEYS);
   var nav, sub, tries = 0;
   function tab(k) { return document.querySelector('.tab[data-tab="' + k + '"]'); }
+  function shown(t) { if (FLOWKEYS.indexOf(t[0]) < 0) return true; var e = tab(t[0]); return !!e && e.style.display !== 'none'; }
   function cnt(k) { var t = tab(k), c = t && t.querySelector('.count'); return c ? (parseInt(c.textContent, 10) || 0) : 0; }
   function activeKey() { var a = document.querySelector('.tabs-bar .tab.active'); return a ? a.getAttribute('data-tab') : null; }
   function groupOf(k) { return NAV.filter(function (g) { return g.tabs.some(function (t) { return t[0] === k; }); })[0] || NAV[0]; }
 
   function renderSub(g, active) {
     if (!sub) return;
-    if (g.tabs.length < 2) { sub.innerHTML = ''; sub.style.display = 'none'; return; }
+    var tabs = g.tabs.filter(shown);
+    if (tabs.length < 2) { sub.innerHTML = ''; sub.style.display = 'none'; return; }
     sub.style.display = '';
-    sub.innerHTML = g.tabs.map(function (t) {
+    sub.innerHTML = tabs.map(function (t) {
       var c = g.badge.indexOf(t[0]) >= 0 || t[0] === 'xall' || t[0] === 'repeat' || t[0] === 'callbacks' || t[0] === 'ccqueue' ? cnt(t[0]) : null;
       return '<button type="button" data-k="' + t[0] + '" class="' + (t[0] === active ? 'on' : '') + '">' + t[1] + (c ? '<b>' + c + '</b>' : '') + '</button>';
     }).join('');
@@ -55,7 +61,7 @@
     sub = document.createElement('div'); sub.className = 'ds-sub'; bar.parentNode.insertBefore(sub, bar.nextSibling);
     nav.addEventListener('click', function (e) {
       var b = e.target.closest('.ds-nav-item'); if (!b) return;
-      var g = NAV.filter(function (x) { return x.id === b.getAttribute('data-g'); })[0], t = tab(g.tabs[0][0]);
+      var g = NAV.filter(function (x) { return x.id === b.getAttribute('data-g'); })[0], t = tab(g.tabs.filter(shown)[0][0]);
       if (t) t.click(); sync();
     });
     sub.addEventListener('click', function (e) { var b = e.target.closest('button[data-k]'); if (!b) return; var t = tab(b.getAttribute('data-k')); if (t) t.click(); sync(); });
