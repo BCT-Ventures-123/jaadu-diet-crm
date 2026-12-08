@@ -7,7 +7,8 @@
   var TZ = 'Asia/Kolkata';
 
   function $(id) { return document.getElementById(id); }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function dialAttr(o) { return (typeof window !== 'undefined' && window.CC_DIALER && o && o.id) ? ' data-call="' + esc(o.id) + '"' : ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function today() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
   function addDays(iso, n) { var d = new Date(iso + 'T12:00:00+05:30'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA', { timeZone: TZ }); }
   function fmtDate(s) { return s ? new Date(s).toLocaleString('en-IN', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }) : '—'; }
@@ -331,7 +332,7 @@
           '<td><a href="#" class="order-id" data-hist="' + esc(o.id) + '" style="color:var(--ds-brand);text-decoration:none" title="Open call history">' + esc(o.order_name || '#' + o.shopify_order_id) + '</a><div class="sub-text">' + esc(o.payment_method) + '</div></td>' +
           '<td><span style="font-size:0.75rem;padding:2px 6px;border-radius:4px;background:#1e3a5f;color:#93c5fd">' + productName(o) + '</span></td>' +
           '<td>' + esc(o.customer_name || '—') + '</td>' +
-          '<td><a href="tel:' + esc(o.customer_phone) + '" class="phone-link">' + esc(o.customer_phone) + '</a></td>' +
+          '<td><a href="tel:' + esc(o.customer_phone) + '"' + dialAttr(o) + ' class="phone-link">' + esc(o.customer_phone) + '</a></td>' +
           '<td class="addr">' + addrCell(o) + '</td>' +
           '<td><strong>₹' + esc(o.total_price) + '</strong></td>' +
           '<td>' + statusBadge(o) + '</td>' +
@@ -552,10 +553,10 @@
       var prod = (o.skus || []).map(function (s) { return esc(s.name) + ' × ' + s.qty; }).join(', ');
       $('xdrBody').innerHTML =
         '<h3>' + esc(o.order_name || '#' + o.shopify_order_id) + ' <span class="xs ' + esc(o.confirmation_status) + '">' + esc(o.dnc ? 'Do not call' : o.confirmation_status) + '</span></h3>' +
-        '<div class="xdr-sub">' + esc(o.customer_name || '—') + ' · <a class="phone-link" href="tel:' + esc(o.customer_phone) + '">' + esc(o.customer_phone) + '</a> · <b>₹' + esc(o.total_price) + '</b>' + (prod ? ' · ' + prod : '') + '</div>' +
+        '<div class="xdr-sub">' + esc(o.customer_name || '—') + ' · <a class="phone-link" href="tel:' + esc(o.customer_phone) + '"' + dialAttr(o) + '>' + esc(o.customer_phone) + '</a> · <b>₹' + esc(o.total_price) + '</b>' + (prod ? ' · ' + prod : '') + '</div>' +
         '<div class="xdr-addr">' + addrCell(o) + '</div>' +
         '<div class="xdr-next">Next: ' + esc(next) + '</div>' +
-        '<div class="xdr-acts"><a class="xb pl" href="tel:' + esc(o.customer_phone) + '">Call customer</a><a class="xb cf" target="_blank" rel="noopener" href="' + waLink(o) + '">WhatsApp</a></div>' +
+        '<div class="xdr-acts"><a class="xb pl" href="tel:' + esc(o.customer_phone) + '"' + dialAttr(o) + '>Call customer</a><a class="xb cf" target="_blank" rel="noopener" href="' + waLink(o) + '">WhatsApp</a></div>' +
         (open ? '<div class="xdr-btns">' + buttons(ORDERS[o.id]) + '</div>' : '') +
         '<div class="xdr-re">With <b>' + (o.assigned_to === 'InHouse' ? 'Aman' : 'the call centre') + '</b>' + (o.assigned_agent ? ' (last: ' + esc(o.assigned_agent) + ')' : '') +
           (power && open ? ' <button class="xq" data-re="' + other + '">Move to ' + (other === 'CC' ? 'call centre' : 'Aman') + '</button>' : '') + '</div>' +

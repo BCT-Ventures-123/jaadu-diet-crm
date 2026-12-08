@@ -261,6 +261,31 @@ async function loadKPI() {
   } catch (e) {}
 }
 
+// 9ance cloud dialer: the phone link rings the agent first, then the customer. Falls back to a normal tel: link only when the dialer is not set up yet.
+window.CC_DIALER = true;
+var CALL_BUSY = {};
+document.addEventListener('click', function (ev) {
+  var a = ev.target && ev.target.closest ? ev.target.closest('a[data-call]') : null;
+  if (!a) return;
+  ev.preventDefault();
+  callCustomer(a.getAttribute('data-call'), a.getAttribute('href'));
+});
+async function callCustomer(orderId, telHref) {
+  if (!orderId || CALL_BUSY[orderId]) return;
+  CALL_BUSY[orderId] = true;
+  setTimeout(function () { delete CALL_BUSY[orderId]; }, 20000);
+  try {
+    try { await api('/api/cc/lead/lock', { order_id: orderId }); } catch (e) { if (e && e.message === 'login') return; }
+    var r = await api('/api/cc/call', { order_id: orderId });
+    showToast(r.message || 'Calling. Pick up your phone.', 'success');
+  } catch (e) {
+    if (e && e.message === 'login') return;
+    if (e && /not set up yet/i.test(e.message || '') && telHref) { delete CALL_BUSY[orderId]; location.href = telHref; return; }
+    delete CALL_BUSY[orderId];
+    showToast(e.message || 'Could not start the call', 'error');
+  }
+}
+
 var LEADS_DATA = [];
 async function loadLeads() {
   try {
@@ -289,7 +314,7 @@ function renderLeads() {
         '<td><div class="order-id">' + esc(d.order_name || '#' + d.shopify_order_id) + '</div><div class="sub-text">' + esc(d.payment_method) + '</div>' + badges + (Qx ? Qx.why(d, i) : '') + '</td>' +
         '<td><span class="badge badge-blue" style="font-size:0.75rem">' + productName(d) + '</span></td>' +
         '<td>' + esc(d.customer_name || '—') + cbNote + '</td>' +
-        '<td><a href="tel:' + esc(d.customer_phone) + '" class="phone-link">' + esc(d.customer_phone) + '</a></td>' +
+        '<td><a href="tel:' + esc(d.customer_phone) + '" data-call="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a></td>' +
         '<td class="addr">' + (window.CRMX ? CRMX.addrCell(d) : esc(d.shipping_city || '—')) + '</td>' +
         '<td><strong>₹' + esc(d.total_price) + '</strong></td>' +
         '<td>' + riskBadge(d) + '</td>' +
@@ -315,7 +340,7 @@ async function loadCallbacks() {
     $('countCb').textContent = data.length;
     $('cbBody').innerHTML = data.length ? data.map(function (d) {
       return '<tr><td><div class="order-id">' + esc(d.order_name) + '</div></td><td>' + esc(d.customer_name || '—') + '</td>' +
-        '<td><a href="tel:' + esc(d.customer_phone) + '" class="phone-link">' + esc(d.customer_phone) + '</a></td>' +
+        '<td><a href="tel:' + esc(d.customer_phone) + '" data-call="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a></td>' +
         '<td style="max-width:220px;word-wrap:break-word;font-size:0.75rem">' + esc(d.shipping_address1 || '—') + '<div class="sub-text">' + esc(d.shipping_city || '') + (d.shipping_zip ? ', ' + esc(d.shipping_zip) : '') + '</div></td>' +
         '<td>₹' + esc(d.total_price) + '</td><td><span class="badge badge-purple">' + esc(fmtDT(d.callback_at)) + '</span></td><td>' + esc(d.callback_note || '') + '</td></tr>';
     }).join('') : '<tr><td colspan="7"><div class="empty-state"><div class="empty-title">No scheduled callbacks</div></div></td></tr>';
@@ -330,7 +355,7 @@ async function loadAddressFix() {
     LEADS_ADDR = {}; data.forEach(function (d) { LEADS_ADDR[d.id] = d; });
     $('addrBody').innerHTML = data.length ? data.map(function (d) {
       return '<tr><td><div class="order-id">' + esc(d.order_name || '#' + d.shopify_order_id) + '</div></td><td>' + esc(d.customer_name || '—') + '</td>' +
-        '<td><a href="tel:' + esc(d.customer_phone) + '" class="phone-link">' + esc(d.customer_phone) + '</a></td>' +
+        '<td><a href="tel:' + esc(d.customer_phone) + '" data-call="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a></td>' +
         '<td style="max-width:250px;word-wrap:break-word">' + esc(d.shipping_address1 || '—') + '<div class="sub-text">' + esc(d.shipping_address2) + '</div></td>' +
         '<td>' + esc(d.shipping_city || '—') + '</td><td>' + esc(d.shipping_zip || '—') + '</td>' +
         '<td><button class="btn btn-cb" onclick="act(\'' + esc(d.id) + '\',\'address_fix\')">Fix address</button></td></tr>';

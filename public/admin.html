@@ -93,16 +93,25 @@
   <div class="filters" id="f-cz">
     <div><label>From</label><input type="date" id="cz-from"></div>
     <div><label>To</label><input type="date" id="cz-to"></div>
-    <div><label>Agent</label><input id="cz-agent" placeholder="Employee name"></div>
+    <div><label>Agent</label><input id="cz-agent" placeholder="Agent name"></div>
     <div><label>Phone</label><input id="cz-phone" placeholder="Customer phone"></div>
-    <div><label>Type</label><select id="cz-type"><option value="">All</option><option value="outgoing">Outgoing</option><option value="incoming">Incoming</option><option value="missed">Missed</option><option value="rejected">Rejected</option></select></div>
+    <div><label>Direction</label><select id="cz-dir"><option value="">All</option><option value="outbound">Outbound</option><option value="inbound">Inbound</option></select></div>
+    <div><label>Result</label><select id="cz-conn"><option value="">All</option><option value="1">Connected</option><option value="0">Not connected</option></select></div>
     <button class="btn" onclick="czSearch()">Search</button>
-    <button class="btn alt" onclick="czSync()">Sync from Callyzer</button>
-    <button class="btn alt" onclick="czTest()">Test API</button>
+    <button class="btn alt" onclick="czSync()">Sync from 9ance</button>
+    <button class="btn alt" onclick="czTest()">Test connection</button>
+    <button class="btn alt" onclick="czAgentsSync()">Sync agents</button>
   </div>
+  <div id="cz-status" style="margin-bottom:12px"></div>
   <div class="cards" id="cz-cards"></div>
   <div id="cz-sync-msg" style="margin-bottom:12px"></div>
+  <h3>Agent mapping</h3>
+  <p style="font-size:0.75rem;color:var(--muted);margin:4px 0 10px">Each call-centre login must be linked to its 9ance agent, otherwise its Call button cannot ring. Aman is not part of the cloud dialer.</p>
+  <div class="tw"><table id="cz-map"></table></div>
   <h3>Agent summary</h3><div class="tw"><table id="cz-agents"></table></div>
+  <h3>Confirmed with no connected call</h3>
+  <p style="font-size:0.75rem;color:var(--muted);margin:4px 0 10px" id="cz-int-note"></p>
+  <div class="tw"><table id="cz-int"></table></div>
   <h3>Call history</h3><div class="tw"><table id="cz-table"></table></div>
   <div id="cz-pager" style="display:flex;gap:8px;justify-content:center;margin:12px 0"></div>
 </div>
@@ -279,35 +288,30 @@ async function loadLog(q) {
     ['Callback at', function (r) { return r.callback_at ? fmt(r.callback_at) : ''; }], ['Note', function (r) { return r.note || ''; }, 1]], rows);
 }
 
-// ---- callyzer call tracking ----------------------------------------------
+// ---- 9ance call tracking (call centre cloud dialer) -----------------------
 var czAllRows = [], czPage = 1, CZ_PER = 15;
 function fmtDur(s) { if (!s) return '0s'; var m = Math.floor(s / 60); return m ? m + 'm ' + (s % 60) + 's' : s + 's'; }
-function czTypeBadge(t) {
-  var tl = (t || '').toLowerCase();
-  var colors = { outgoing:'var(--ds-info)', incoming:'var(--ds-brand)', missed:'var(--ds-danger)', rejected:'var(--ds-warn-ink)' };
-  return '<span style="background:' + (colors[tl] || 'var(--ds-faint)') + ';color:#000;padding:2px 8px;border-radius:7px;font-size:0.75rem;font-weight:700">' + esc(t || 'unknown') + '</span>';
-}
-function czDate(r) {
-  var d = r.call_date ? String(r.call_date).split('T')[0] : '';
-  var t = r.call_time || '';
-  return d + (t ? ' ' + t : '');
+function czBadge(r) {
+  var ok = r.connected, t = ok ? 'Connected' : (r.status === 'initiated' ? 'Ringing' : (r.call_result || r.status || 'Not connected'));
+  return '<span style="background:' + (ok ? 'var(--ds-brand)' : 'var(--ds-warn-ink)') + ';color:#000;padding:2px 8px;border-radius:7px;font-size:0.75rem;font-weight:700">' + esc(t) + '</span>';
 }
 function czRecording(r) {
-  var url = r.call_recording_url;
-  if (!url) return '<span style="color:var(--dim)">—</span>';
-  return '<audio controls preload="none" style="height:28px;max-width:180px"><source src="' + esc(url) + '"></audio>' +
-    ' <a href="' + esc(url) + '" target="_blank" style="color:var(--cyan);font-size:0.75rem">Open</a>';
+  if (!r.has_recording) return '<span style="color:var(--dim)">—</span>';
+  var u = '/api/admin/9ance/recording/' + encodeURIComponent(r.call_id);
+  return '<audio controls preload="none" style="height:28px;max-width:180px"><source src="' + esc(u) + '"></audio> <a href="' + esc(u) + '?download=1" style="color:var(--cyan);font-size:0.75rem">Download</a>';
 }
 function czRenderPage() {
   var start = (czPage - 1) * CZ_PER, rows = czAllRows.slice(start, start + CZ_PER);
   var total = czAllRows.length, pages = Math.ceil(total / CZ_PER);
   table('cz-table', [
-    ['Date', function (r) { return czDate(r); }],
-    ['Employee', function (r) { return r.emp_name || '—'; }],
-    ['Customer', function (r) { return r.client_number; }],
-    ['Type', function (r) { return czTypeBadge(r.call_type); }, 0, 1],
-    ['Duration', function (r) { return fmtDur(r.call_duration); }],
+    ['Time', function (r) { return fmt(r.started_at || r.initiated_at); }],
+    ['Agent', function (r) { return r.agent_name || '—'; }],
+    ['Customer', function (r) { return r.customer_number || '—'; }],
+    ['Direction', function (r) { return r.direction; }],
+    ['Result', function (r) { return czBadge(r); }, 0, 1],
+    ['Talk time', function (r) { return fmtDur(r.talk_secs); }],
     ['Order', function (r) { return r.order_name || '—'; }],
+    ['Outcome', function (r) { return r.disposition || r.disposition_sent || '—'; }],
     ['Recording', function (r) { return czRecording(r); }, 0, 1]
   ], rows, 'No calls found');
   $('cz-pager').innerHTML = (czPage > 1 ? '<button class="btn alt sm" onclick="czPage--;czRenderPage()">← Previous</button>' : '') +
@@ -322,56 +326,98 @@ async function czSearch() {
   if ($('cz-to').value) q.push('to=' + $('cz-to').value);
   if ($('cz-agent').value) q.push('agent=' + encodeURIComponent($('cz-agent').value));
   if ($('cz-phone').value) q.push('phone=' + encodeURIComponent($('cz-phone').value));
-  if ($('cz-type').value) q.push('type=' + $('cz-type').value);
-  czAllRows = await api('/api/admin/callyzer/calls?' + q.join('&'));
+  if ($('cz-dir').value) q.push('direction=' + $('cz-dir').value);
+  if ($('cz-conn').value) q.push('connected=' + $('cz-conn').value);
+  czAllRows = await api('/api/admin/9ance/calls?' + q.join('&'));
   czPage = 1;
   czRenderPage();
 }
 async function czLoadStats() {
-  var from = $('cz-from').value || today();
-  var to = $('cz-to').value || today();
+  var from = $('cz-from').value || today(), to = $('cz-to').value || today();
   try {
-    var d = await api('/api/admin/callyzer/stats?from=' + from + '&to=' + to);
+    var d = await api('/api/admin/9ance/stats?from=' + from + '&to=' + to);
     var s = d.summary || {};
     function card(v, l) { return '<div class="card"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
+    var rate = s.outbound ? Math.round(s.connected * 1000 / s.outbound) / 10 : null;
     $('cz-cards').innerHTML =
-      card(s.total_calls || 0, 'Total calls') +
-      card(s.outgoing || 0, 'Outgoing') +
-      card(s.incoming || 0, 'Incoming') +
-      card('<span class="bad">' + (s.missed || 0) + '</span>', 'Missed') +
-      card(fmtDur(s.avg_connected_duration || 0), 'Avg duration') +
+      card(s.outbound || 0, 'Calls made') +
+      card(s.connected || 0, 'Connected') +
+      card('<span class="bad">' + (s.not_connected || 0) + '</span>', 'Not connected') +
+      card(rate === null ? '—' : rate + '%', 'Connect rate') +
+      card(s.inbound || 0, 'Inbound') +
+      card(fmtDur(s.avg_talk_secs || 0), 'Avg talk time') +
+      card(fmtDur(s.talk_secs || 0), 'Total talk time') +
       card(s.active_agents || 0, 'Active agents') +
-      card(s.unique_customers || 0, 'Unique customers');
+      card(s.recorded || 0, 'Recorded');
     table('cz-agents', [
-      ['Employee', function (r) { return r.emp_name; }],
-      ['Total', function (r) { return r.total; }],
-      ['Outgoing', function (r) { return r.outgoing; }],
-      ['Incoming', function (r) { return r.incoming; }],
-      ['Missed', function (r) { return '<span class="bad">' + r.missed + '</span>'; }, 0, 1],
-      ['Avg dur', function (r) { return fmtDur(r.avg_dur); }],
-      ['Total talk time', function (r) { return fmtDur(r.total_dur); }]
-    ], d.by_agent || [], 'No agent data');
+      ['Agent', function (r) { return r.agent; }],
+      ['Calls made', function (r) { return r.outbound; }],
+      ['Connected', function (r) { return r.connected; }],
+      ['Not connected', function (r) { return '<span class="bad">' + r.not_connected + '</span>'; }, 0, 1],
+      ['Connect rate', function (r) { return r.outbound ? Math.round(r.connected * 1000 / r.outbound) / 10 + '%' : '—'; }],
+      ['Orders called', function (r) { return r.orders_called; }],
+      ['Inbound', function (r) { return r.inbound; }],
+      ['Avg talk', function (r) { return fmtDur(r.avg_talk_secs); }],
+      ['Total talk time', function (r) { return fmtDur(r.talk_secs); }]
+    ], d.by_agent || [], 'No calls for this selection');
+    var ci = d.confirmed_without_call || {};
+    $('cz-int-note').textContent = ci.golive ? 'Confirmations by call-centre agents, from ' + fmt(ci.golive) + ' (first 9ance call), where 9ance shows no connected call to that customer in the day before. ' + (ci.checked || 0) + ' confirmations checked.' : 'No CRM calls yet, so there is nothing to compare. This fills in after the first click-to-call.';
+    table('cz-int', [
+      ['Confirmed at', function (r) { return fmt(r.created_at); }],
+      ['Agent', function (r) { return r.agent_name; }],
+      ['Order', function (r) { return r.order_name; }],
+      ['Phone', function (r) { return r.customer_phone; }],
+      ['Calls dialled', function (r) { return r.calls; }]
+    ], ci.rows || [], 'None. Every confirmation in this range has a connected call.');
   } catch (e) { $('cz-cards').innerHTML = '<div class="msg">Stats: ' + esc(e.message) + '</div>'; }
+}
+async function czLoadStatus() {
+  try {
+    var s = await api('/api/admin/9ance/status');
+    if (!s.configured) { $('cz-status').innerHTML = '<div class="msg bad">9ance is not set up: add NINEANCE_EMAIL and NINEANCE_PASSWORD in Railway (web service), then redeploy.</div>'; return; }
+    var a = s.agents || {}, c = s.calls || {};
+    $('cz-status').innerHTML = '<div class="msg ' + (s.last_error ? 'bad' : 'ok') + '">9ance connected to ' + esc(s.base) + '. Agents: ' + (a.total || 0) + ' (' + (a.mapped || 0) + ' mapped). Calls stored: ' + (c.n || 0) +
+      '. Last history sync: ' + (s.last_sync_at ? fmt(s.last_sync_at) : 'not yet') + (s.last_error ? '. Last error: ' + esc(s.last_error) : '') + '</div>';
+  } catch (e) { $('cz-status').innerHTML = '<div class="msg bad">Status: ' + esc(e.message) + '</div>'; }
+}
+async function czLoadMap() {
+  try {
+    var d = await api('/api/admin/9ance/agents');
+    var opts = function (cur) {
+      return '<option value="">— not linked —</option>' + (d.crm_agents || []).map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(c.display_name) + ' (' + esc(c.role === 'admin' ? 'admin' : 'call centre') + ')</option>'; }).join('');
+    };
+    table('cz-map', [
+      ['9ance agent', function (r) { return esc(r.name || '—') + '<div style="font-size:0.7rem;color:var(--muted)">' + esc(r.phone || '') + (r.extension ? ' · ' + esc(r.extension) : '') + '</div>'; }, 0, 1],
+      ['Status', function (r) { return (r.is_active ? '' : 'disabled · ') + (r.status || '—'); }],
+      ['CRM login', function (r) { return '<select onchange="czAssign(\'' + esc(r.agent_uuid) + '\', this.value)">' + opts(r.crm_agent_id) + '</select>'; }, 0, 1]
+    ], d.agents || [], 'No 9ance agents yet. Click "Sync agents".');
+    if ((d.unmapped_crm || []).length) $('cz-sync-msg').innerHTML = '<div class="msg bad">Not linked to a 9ance agent yet: ' + esc(d.unmapped_crm.join(', ')) + '. They cannot use the Call button.</div>';
+  } catch (e) { $('cz-map').innerHTML = '<tbody><tr><td class="empty">' + esc(e.message) + '</td></tr></tbody>'; }
+}
+async function czAssign(agentUuid, crmId) {
+  try { await api('/api/admin/9ance/agents/assign', { agent_uuid: agentUuid, crm_agent_id: crmId || null }); $('cz-sync-msg').innerHTML = '<div class="msg ok">Saved.</div>'; czLoadMap(); czLoadStatus(); }
+  catch (e) { $('cz-sync-msg').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; czLoadMap(); }
+}
+async function czAgentsSync() {
+  $('cz-sync-msg').innerHTML = '<div class="msg"><span class="spin"></span> Syncing agents from 9ance…</div>';
+  try { var d = await api('/api/admin/9ance/agents/sync', {}); $('cz-sync-msg').innerHTML = '<div class="msg ok">Agents synced: ' + d.synced + '</div>'; czLoadMap(); czLoadStatus(); }
+  catch (e) { $('cz-sync-msg').innerHTML = '<div class="msg bad">Agent sync error: ' + esc(e.message) + '</div>'; }
 }
 async function czSync() {
   var days = prompt('Sync how many days back?', '1');
   if (!days) return;
-  $('cz-sync-msg').innerHTML = '<div class="msg"><span class="spin"></span> Syncing from Callyzer… (this may take a moment)</div>';
+  $('cz-sync-msg').innerHTML = '<div class="msg"><span class="spin"></span> Syncing calls from 9ance… (this may take a moment)</div>';
   try {
-    var d = await api('/api/admin/callyzer/sync', { days: Number(days) });
-    $('cz-sync-msg').innerHTML = '<div class="msg ok">Synced! Fetched: ' + d.fetched + ', New: ' + d.new_calls + ', Matched to orders: ' + d.matched_to_orders + ' (' + d.date_range + ')</div>';
-    czSearch(); czLoadStats();
+    var d = await api('/api/admin/9ance/sync', { days: Number(days) });
+    $('cz-sync-msg').innerHTML = '<div class="msg ok">Synced! Calls read: ' + d.fetched + ', matched to orders: ' + d.linked + '</div>';
+    czSearch(); czLoadStats(); czLoadStatus();
   } catch (e) { $('cz-sync-msg').innerHTML = '<div class="msg bad">Sync error: ' + esc(e.message) + '</div>'; }
 }
 async function czTest() {
-  $('cz-sync-msg').innerHTML = '<div class="msg"><span class="spin"></span> Testing Callyzer API…</div>';
+  $('cz-sync-msg').innerHTML = '<div class="msg"><span class="spin"></span> Testing the 9ance connection…</div>';
   try {
-    var d = await api('/api/admin/callyzer/test');
-    if (d.success) {
-      $('cz-sync-msg').innerHTML = '<div class="msg ok">API connected! Status: ' + d.status + '</div>';
-    } else {
-      $('cz-sync-msg').innerHTML = '<div class="msg bad">API error — Status: ' + (d.status || 'N/A') + ', Error: ' + esc(JSON.stringify(d.error)) + '</div>';
-    }
+    var d = await api('/api/admin/9ance/test', {});
+    $('cz-sync-msg').innerHTML = d.success ? '<div class="msg ok">9ance connected.</div>' : '<div class="msg bad">9ance answered, but the check failed: ' + esc(JSON.stringify(d.result)) + '</div>';
   } catch (e) { $('cz-sync-msg').innerHTML = '<div class="msg bad">Test failed: ' + esc(e.message) + '</div>'; }
 }
 var czLoaded = false;
@@ -464,7 +510,7 @@ document.querySelectorAll('.tab').forEach(function (t) {
     if (t.dataset.p === 'callyzer' && !czLoaded) {
       czLoaded = true;
       $('cz-from').value = today(); $('cz-to').value = today();
-      czSearch().catch(function () {}); czLoadStats().catch(function () {});
+      czSearch().catch(function () {}); czLoadStats().catch(function () {}); czLoadStatus(); czLoadMap();
     }
     if (t.dataset.p === 'reports' && !rptLoaded) {
       rptLoaded = true;
