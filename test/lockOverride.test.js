@@ -58,5 +58,5 @@ test('Shopify: a confirmation from the call-centre screen is tagged on Shopify a
   assert.match(src, /confirmation_status = CASE WHEN confirmation_status = 'pending' THEN 'confirmed' ELSE confirmation_status END/);
   assert.match(src, /app\.get\('\/api\/cc\/shopify-sync'/);
   const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.match(srv, /updateShopifyShippingAddress, syncConfirmedTag \}\);/);
+  assert.match(srv, /updateShopifyShippingAddress, syncConfirmedTag(, afterCallDisposition: nineance\.afterDisposition)? \}\);/);
 });

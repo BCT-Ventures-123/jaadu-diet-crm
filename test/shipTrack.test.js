@@ -68,3 +68,18 @@ test('the day report: rate = delivered OUT OF the same parcels that went out, ne
   assert.deepEqual(r.now.ndr_reasons, [{ reason: 'Door locked', n: 1 }]);
   assert.deepEqual([r.tracker.shipments, r.tracker.checked, r.tracker.not_checked_yet, r.tracker.not_found], [8, 6, 1, 1]);
 });
+
+test('Shiprocket order list: one row per AWB, name with #, COD flag, pincode, IST time, duplicates and empty AWBs dropped', () => {
+  const { srOrderRows } = require('../lib/shipTrack');
+  const rows = srOrderRows([
+    { channel_order_id: '23131', channel_created_at: '2026-10-12 14:03:11', payment_method: 'cod', customer_pincode: '226 010', customer_state: 'Uttar Pradesh', shipments: [{ awb: ' 111 ', courier: 'Delhivery' }] },
+    { channel_order_id: '#23132', created_at: '12 10 2026 09:00', payment_method: 'prepaid', customer_pincode: '110001', customer_state: 'Delhi', shipments: { awb: '222', courier: 'Xpressbees' } },
+    { channel_order_id: '23133', payment_method: 'COD', shipments: [{ awb: '' }, { awb: '111' }] },
+    null,
+  ]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual([rows[0].awb, rows[0].name, rows[0].cod, rows[0].pin, rows[0].state], ['111', '#23131', true, '226010', 'Uttar Pradesh']);
+  assert.equal(rows[0].placed.toISOString(), '2026-10-12T08:33:11.000Z');           // 14:03 India time
+  assert.deepEqual([rows[1].awb, rows[1].name, rows[1].cod, rows[1].courier], ['222', '#23132', false, 'Xpressbees']);
+  assert.equal(rows[1].placed.toISOString(), '2026-10-12T03:30:00.000Z');
+});
