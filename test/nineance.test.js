@@ -12,6 +12,25 @@ const mk = (script) => {
 };
 const ok = (data, status = 200) => ({ status, data });
 
+test('fixed JWT + service token: no login, both headers on every request', async () => {
+  const jwt = 'h.' + Buffer.from(JSON.stringify({ exp: 2e9 })).toString('base64') + '.s';
+  assert.equal(nin.settings({ NINEANCE_JWT: jwt }).configured, true);
+  assert.equal(nin.settings({ NINEANCE_JWT: jwt, NINEANCE: 'off' }).configured, false);
+  const calls = [];
+  const client = nin.createClient({ settings: () => ({ base: 'https://x.test', configured: true, deviceId: 'd', jwt, serviceToken: 'svc-fake' }), http: async (c) => { calls.push(c); return ok({ ok: true }); }, sleep: async () => {}, now: () => 1e12 });
+  await client.testConnection();
+  assert.equal(calls.length, 1, 'no login call');
+  assert.equal(calls[0].headers.Authorization, 'Bearer ' + jwt);
+  assert.equal(calls[0].headers['X-Service-Token'], 'svc-fake');
+});
+
+test('login with email and password also carries the service token', async () => {
+  const calls = [];
+  const client = nin.createClient({ settings: () => ({ ...S, serviceToken: 'svc-fake' }), http: async (c) => { calls.push(c); return /auth\/token\/$/.test(c.url) ? ok({ access: 'a.' + Buffer.from('{"exp":2000000000}').toString('base64') + '.c', refresh: 'r' }) : ok({}); }, sleep: async () => {}, now: () => 1e12 });
+  await client.testConnection();
+  assert.ok(calls.every(c => c.headers['X-Service-Token'] === 'svc-fake'));
+});
+
 test('callFromApi: outbound call uses to_number, connected needs talk time or answer', () => {
   const r = nin.callFromApi({ id: 'c1', direction: 'outbound', from_number: '9000000000', to_number: '+91 98111 00001', talk_duration_secs: 42, status: 'completed', can_download_recording: true });
   assert.equal(r.customer_number, '9811100001');
