@@ -56,7 +56,7 @@ function sendError(res, err) {
 }
 
 module.exports = function mountCcRoutes(app, deps) {
-  const { db, dbOne, pool, CONFIG, writeDispositionToSheet, writeDispositionToNewSheet, cancelShopifyOrder, updateShopifyShippingAddress, syncConfirmedTag } = deps;
+  const { db, dbOne, pool, CONFIG, writeDispositionToSheet, writeDispositionToNewSheet, cancelShopifyOrder, updateShopifyShippingAddress, syncConfirmedTag, afterCallDisposition } = deps;
   const secret = () => process.env.SESSION_SECRET || '';
 
   async function tx(fn) {
@@ -454,6 +454,9 @@ module.exports = function mountCcRoutes(app, deps) {
         .catch(err => console.error('[Sheet Write] background error:', err.message));
       writeDispositionToNewSheet(order.shopify_order_number, SHEET_LABEL[confirmedByFix ? 'confirmed' : disposition], agent.display_name, (order.call_attempts || 0) + 1)
         .catch(err => console.error('[New Sheet Write] background error:', err.message));
+
+      // 9ance (call centre only): the outcome also goes onto the agent's latest call to this order. Best effort, never blocks the order.
+      if (typeof afterCallDisposition === 'function' && agent.role !== 'aman') Promise.resolve(afterCallDisposition({ agent, order_id, disposition, notes: note, callback_at: callbackWhen })).catch(() => {});
 
       res.json({ success: true, disposition, dnp: dnpInfo, callback_at: callbackWhen });
     } catch (err) { sendError(res, err); }

@@ -224,13 +224,19 @@ app.use(express.json({
 
 // Call-centre login, cc-crm APIs, reports and admin (see cc_routes.js).
 // Registered before the older /api routes so the login check runs first.
-require('./cc_routes')(app, { db, dbOne, pool, CONFIG, writeDispositionToSheet, writeDispositionToNewSheet, cancelShopifyOrder, updateShopifyShippingAddress, syncConfirmedTag });
+// 9ance cloud dialer for the call centre (click-to-call, agent mapping, call tracking, recordings); it replaces the Callyzer sync. Off until NINEANCE_EMAIL / NINEANCE_PASSWORD are set.
+const nineance = require('./nineance_routes')({ db, dbOne });
+require('./cc_routes')(app, { db, dbOne, pool, CONFIG, writeDispositionToSheet, writeDispositionToNewSheet, cancelShopifyOrder, updateShopifyShippingAddress, syncConfirmedTag, afterCallDisposition: nineance.afterDisposition });
 
 // Admin money & risk desk (refunds, courier COD/weight, blacklist, pincodes); /api/admin is admin-only via cc_routes.
 require('./admin_desk')(app, { db, dbOne });
 
-// Callyzer call tracking (BPO phone call data); /api/admin/callyzer/* is admin-only via cc_routes.
-require('./callyzer_routes')(app, { db, dbOne });
+// 9ance routes: /api/cc/call* needs a call-centre login, /api/admin/9ance/* is admin-only (both guards are set by cc_routes above).
+nineance.mount(app);
+if (nineance.configured()) {
+  setTimeout(nineance.tick, 15000);
+  setInterval(nineance.tick, 60 * 1000);                        // call history from 9ance, every minute
+}
 
 // Ship gate phase 1 (read-only lists, alerts, holiday list); /api/admin/ship-gate/* is admin-only via cc_routes.
 require('./ship_gate_routes')(app, { db, dbOne });
@@ -960,7 +966,7 @@ if (process.env.SHIPROCKET_EMAIL) {
   // Writes only its own table. SHIP_TRACK=off stops it.
   const stDb = require('./lib/shipTrackDb');
   app.locals.shipTrackLive = (awb) => shiprocket.apiGet('/courier/track/awb/' + encodeURIComponent(awb), 20000);   // used by /api/cc/ops/verify (checking by hand)
-  let stBusy = false, stReady = false, stSeededAt = 0;
+  let stBusy = false, stReady = false, stSeededAt = 0, stSrAt = 0, stSrFullAt = 0;
   const shipTrackTick = async () => {
     const s = stDb.settings();
     if (!s.on || stBusy) return;
@@ -981,6 +987,14 @@ if (process.env.SHIPROCKET_EMAIL) {
           }, `https://${store}/admin/api/${ver}/orders.json?status=any&fulfillment_status=shipped&limit=250&fields=id,fulfillments&updated_at_min=${encodeURIComponent(since)}`).catch(e => { console.error('[ShipTrack] Shopify seed failed:', e.message); return { from_shopify: 0 }; });
         }
         if (a.from_crm || b.from_shopify) console.log(`[ShipTrack] new AWBs: ${a.from_crm} from the CRM, ${b.from_shopify} from Shopify`);
+      }
+      // Every parcel Shiprocket holds, so old months are complete: a full pass at start and every 6 hours, a light pass (newest 600 orders) every 30 minutes.
+      if (Date.now() - stSrAt > 30 * 60 * 1000) {
+        const full = !stSrFullAt || Date.now() - stSrFullAt > 6 * 3600e3;
+        stSrAt = Date.now(); if (full) stSrFullAt = Date.now();
+        const c = await stDb.seedFromShiprocket(db, async (page) => ((await shiprocket.apiGet('/orders?per_page=200&page=' + page, 30000)).data || []), s, full ? 150 : 3)
+          .catch(e => { console.error('[ShipTrack] Shiprocket order list failed:', e.message); return null; });
+        if (c) console.log(`[ShipTrack] Shiprocket order list (${full ? 'full' : 'light'}): ${c.seen} parcels in ${c.pages} pages, ${c.from_shiprocket} new${c.error ? ', stopped early: ' + c.error : ''}`);
       }
       const r = await stDb.batch(db, (awb) => shiprocket.apiGet('/courier/track/awb/' + encodeURIComponent(awb), 20000), s);
       if (r.asked) console.log(`[ShipTrack] asked ${r.asked}: ${r.ok} tracked, ${r.not_found} not found, ${r.failed} failed`);
