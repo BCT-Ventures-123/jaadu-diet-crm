@@ -103,7 +103,7 @@
   <h3>The first 10 minutes</h3>
   <div class="cards" id="fl-c2"></div>
   <h3>Every order, step by step</h3>
-  <div style="font-size:0.75rem;color:var(--muted);margin:-6px 0 10px">Order, then message 1, call 1, message 2 and call 2 in the order they happened, with what the customer tapped and whether each step met its promise (message 1 within 1 minute, call 1 within 3 minutes, message 2 within 5 minutes, call 2 within 10 minutes). A step that was never owed - the order was already settled before it fell due - is left blank instead of counting as a miss. Every percentage is out of all orders in the range.</div>
+  <div style="font-size:0.75rem;color:var(--muted);margin:-6px 0 10px">Order, then message 1, call 1, message 2 and call 2 in the order they happened, with what the customer tapped and whether each step met its promise (message 1 within 1 minute, call 1 within 3 minutes, message 2 within 6 minutes - it is not offered until five, and the sender is allowed a minute, the same minute message 1 gets - call 2 within 10 minutes). A step that was never owed - the order was already settled before it fell due - is left blank instead of counting as a miss. Every percentage is out of all orders in the range.</div>
   <div class="tw"><table id="fl-t3"></table></div>
 </div><div class="pane" id="p-callyzer">
   <div class="filters" id="f-cz">
@@ -546,7 +546,7 @@ async function loadFlow() {
     $('fl-c1').innerHTML = card(c3.orders, 'Orders') +
       card(P(c3.wa1_within_1_min, c3.wa1_within_1_min_pct), 'WhatsApp 1 within 1 minute') +
       card(P(c3.call1_within_3_min, c3.call1_within_3_min_pct), 'Call 1 within 3 minutes') +
-      card(P(c3.wa2_within_5_min, c3.wa2_within_5_min_pct), 'WhatsApp 2 within 5 minutes') +
+      card(P(c3.wa2_within_6_min, c3.wa2_within_6_min_pct), 'WhatsApp 2 within 6 minutes') +
       card(P(c3.call2_within_10_min, c3.call2_within_10_min_pct), 'Call 2 within 10 minutes') +
       card(P(c3.call2_within_5_min_of_wa2, c3.call2_within_5_min_pct), 'Call 2 within 5 minutes of WA 2') +
       card(c3.wa1_sent + ' / ' + c3.wa2_sent, 'WhatsApp 1 / 2 sent') +
@@ -581,7 +581,7 @@ async function loadFlow() {
       ['Call 1 result', function (r) { return r.call1_result || '—'; }],
       ['WA 2 sent', function (r) { return flHm(r.wa2_at); }],
       ['WA 2 after call 1', function (r) { return YN(r.wa2_after_call1); }, 0, 1],
-      ['WA 2 within 5 minutes', function (r) { return YN(r.wa2_within_5_min); }, 0, 1],
+      ['WA 2 within 6 minutes', function (r) { return YN(r.wa2_within_6_min); }, 0, 1],
       ['WA 2 tap', function (r) { return TAP(r.wa2_tap); }, 0, 1],
       ['WA 2 tap at', function (r) { return flHm(r.wa2_tap_at); }],
       ['Call 2 at', function (r) { return flHm(r.call2_at); }],

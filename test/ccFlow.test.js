@@ -160,7 +160,7 @@ test('timeline: every step on time, confirmed on call 2', () => {
     calls: [{ t: at('2026-12-09T10:03:30'), d: 'dnp' }, { t: at('2026-12-09T10:10:30'), d: 'confirmed' }] });
   assert.equal(r.wa1_delay_sec, 30); assert.equal(r.wa1_within_1_min, true);
   assert.equal(hm(r.call1_at), '10:03:00'); assert.equal(r.call1_within_3_min, true); assert.equal(r.call1_result, 'dnp');
-  assert.equal(r.wa2_within_5_min, true); assert.equal(r.wa2_after_call1, true);
+  assert.equal(r.wa2_within_6_min, true); assert.equal(r.wa2_after_call1, true);
   assert.equal(r.call2_after_wa2_sec, 300); assert.equal(r.call2_within_5_min_of_wa2, true); assert.equal(r.call2_result, 'confirmed');
 });
 
@@ -258,4 +258,19 @@ test('timeline: exactly on the mark counts as within, and earlier certainly does
   const early = tl({ order_at: at('2026-12-09T10:00:00'), status: 'pending',
     wa_sent: [{ step: 0, at: at('2026-12-09T10:00:10'), send_id: 'x' }], dials: [at('2026-12-09T10:02:00')], calls: [{ t: at('2026-12-09T10:02:00'), d: 'dnp' }] });
   assert.equal(early.call1_within_3_min, true);      // minute 2 is within 3 minutes
+});
+
+test('timeline: message 2 is judged at six minutes, the five it waits for plus the minute to send', () => {
+  const base = { order_at: at('2026-12-09T10:00:00'), status: 'pending', dials: [], calls: [] };
+  const wa2at = (t) => ({ ...base, wa_sent: [{ step: 0, at: at('2026-12-09T10:00:30'), send_id: 'a' }, { step: 1, at: at('2026-12-09T10:' + t), send_id: 'b' }] });
+  // lib/waBridge.js does not even offer message 2 before five minutes, so five flat is the earliest
+  // it can go out; anything inside the sender's minute after that is on time.
+  assert.equal(tl(wa2at('05:00')).wa2_within_6_min, true);
+  assert.equal(tl(wa2at('05:40')).wa2_within_6_min, true);   // the usual send lag: used to read as a miss
+  assert.equal(tl(wa2at('06:00')).wa2_within_6_min, true);   // exactly on the mark
+  assert.equal(tl(wa2at('06:01')).wa2_within_6_min, false);  // genuinely late
+  assert.equal(tl(wa2at('09:00')).wa2_within_6_min, false);
+  // message 1 keeps its own one minute, measured from the clock start
+  assert.equal(tl({ ...base, wa_sent: [{ step: 0, at: at('2026-12-09T10:01:00'), send_id: 'a' }] }).wa1_within_1_min, true);
+  assert.equal(tl({ ...base, wa_sent: [{ step: 0, at: at('2026-12-09T10:01:01'), send_id: 'a' }] }).wa1_within_1_min, false);
 });
