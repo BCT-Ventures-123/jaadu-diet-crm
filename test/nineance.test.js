@@ -104,3 +104,66 @@ test('not configured: clear error, no network call', async () => {
   await assert.rejects(() => client.listAgents(), /not configured/);
   assert.equal(calls.length, 0);
 });
+
+// ---------------------------------------------------------------- DIDs (outgoing numbers)
+test('didLast10: every shape 9ance uses collapses to the same 10 digits', () => {
+  assert.equal(nin.didLast10('917935486403'), '7935486403');      // country code, as the doc shows
+  assert.equal(nin.didLast10('00917316951175'), '7316951175');    // 00 international prefix (live data)
+  assert.equal(nin.didLast10('07935486403'), '7935486403');       // leading 0, the agent-phone style
+  assert.equal(nin.didLast10('7935486403'), '7935486403');        // already bare
+  assert.equal(nin.didLast10('+91 79354 86403'), '7935486403');   // punctuation and spaces
+  // the two live DIDs are stored differently but must not be confused with each other
+  assert.notEqual(nin.didLast10('00917316951175'), nin.didLast10('917935486403'));
+});
+
+test('didLast10: short codes and empties are never padded into a wrong number', () => {
+  assert.equal(nin.didLast10('1234'), '1234');
+  assert.equal(nin.didLast10(''), '');
+  assert.equal(nin.didLast10(null), '');
+  assert.equal(nin.didLast10(undefined), '');
+});
+
+test('didFromAgent: effective_did as an object (what the live API returns)', () => {
+  const d = nin.didFromAgent({
+    default_did: 'ae341c2d', default_did_number: '917935486403',
+    effective_did: { id: 'ae341c2d', number: '917935486403', source: 'agent' },
+  });
+  assert.deepEqual(d, { did_id: 'ae341c2d', did_number: '917935486403', did_last10: '7935486403', did_source: 'agent' });
+});
+
+test('didFromAgent: effective_did as a bare string (what the document shows)', () => {
+  const d = nin.didFromAgent({ default_did: 'abc', default_did_number: '917935486050', effective_did: '917935486050' });
+  assert.equal(d.did_number, '917935486050');
+  assert.equal(d.did_last10, '7935486050');
+  assert.equal(d.did_id, 'abc');
+  assert.equal(d.did_source, 'agent');
+});
+
+test('didFromAgent: falls back to default_did_number when effective_did is absent', () => {
+  const d = nin.didFromAgent({ default_did: 'x1', default_did_number: '00917316951175' });
+  assert.equal(d.did_number, '00917316951175');   // raw value kept exactly as 9ance holds it
+  assert.equal(d.did_last10, '7316951175');
+  assert.equal(d.did_source, 'agent');
+});
+
+test('didFromAgent: tenant fallback is labelled, not pretended to be the agent default', () => {
+  const d = nin.didFromAgent({ default_did: null, default_did_number: null, effective_did: { number: '917935486403', source: 'tenant' } });
+  assert.equal(d.did_source, 'tenant');
+  assert.equal(d.did_id, null);
+  assert.equal(d.did_last10, '7935486403');
+});
+
+test('didFromAgent: an agent with no DID at all yields nulls, never empty strings', () => {
+  for (const a of [{}, { effective_did: null, default_did: null }, { effective_did: '' }, null, undefined]) {
+    assert.deepEqual(nin.didFromAgent(a), { did_id: null, did_number: null, did_last10: null, did_source: null });
+  }
+});
+
+test('didFromAgent: effective_did wins over default_did (it is the number actually used)', () => {
+  const d = nin.didFromAgent({
+    default_did: 'old-id', default_did_number: '00917316951175',
+    effective_did: { id: 'new-id', number: '917935486403', source: 'agent' },
+  });
+  assert.equal(d.did_id, 'new-id');
+  assert.equal(d.did_last10, '7935486403');
+});

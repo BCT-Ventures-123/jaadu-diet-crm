@@ -402,6 +402,15 @@ async function czLoadMap() {
     };
     table('cz-map', [
       ['9ance agent', function (r) { return esc(r.name || '—') + '<div style="font-size:0.7rem;color:var(--muted)">' + esc(r.phone || '') + (r.extension ? ' · ' + esc(r.extension) : '') + '</div>'; }, 0, 1],
+      ['Dials out from', function (r) {
+        if (!r.did_last10 && !r.did_number) return '<span style="color:var(--muted)">— not set —</span>';
+        // 9ance stores these inconsistently (00917316951175, 917935486403). Show one readable
+        // form, and keep the exact value 9ance holds in the tooltip.
+        var shown = (r.did_last10 && r.did_last10.length === 10) ? '0' + r.did_last10 : (r.did_number || '—');
+        var src = r.did_source === 'agent' ? 'agent default' : (r.did_source === 'tenant' ? 'account default' : '');
+        return '<span title="9ance holds: ' + esc(r.did_number || '') + '">' + esc(shown) + '</span>' +
+          (src ? '<div style="font-size:0.7rem;color:var(--muted)">' + esc(src) + '</div>' : '');
+      }, 0, 1],
       ['Status', function (r) { return (r.is_active ? '' : 'disabled · ') + (r.status || '—'); }],
       ['CRM login', function (r) { return '<select onchange="czAssign(\'' + esc(r.agent_uuid) + '\', this.value)">' + opts(r.crm_agent_id) + '</select>'; }, 0, 1]
     ], d.agents || [], 'No 9ance agents yet. Click "Sync agents".');
