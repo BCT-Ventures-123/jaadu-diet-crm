@@ -148,3 +148,87 @@ test('WhatsApp: flow orders get message 2 at +5 minutes, even after a person spo
   assert.equal(wa.decide({ ...flow, opted_out: true }, at('2026-12-09T09:06:00'), ws).action, 'stop');
   assert.equal(wa.decide({ ...flow, wa_stop: true }, at('2026-12-09T09:06:00'), ws).action, 'stop');
 });
+
+// ---------------------------------------------------------------- report 3: the per-order timeline
+const tl = (o) => f.timelineRow({ status: 'pending', wa_sent: [], wa_taps: [], dials: [], calls: [], ...o }, s);
+const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false }) : null);
+
+test('timeline: every step on time, confirmed on call 2', () => {
+  const r = tl({ order_name: '#1', order_at: at('2026-12-09T10:00:00'), status: 'confirmed', decided_by: 'call_centre', decided_at: at('2026-12-09T10:11:00'),
+    wa_sent: [{ step: 0, at: at('2026-12-09T10:00:30'), send_id: 'm1' }, { step: 1, at: at('2026-12-09T10:05:00'), send_id: 'm2' }],
+    dials: [at('2026-12-09T10:03:00'), at('2026-12-09T10:10:00')],
+    calls: [{ t: at('2026-12-09T10:03:30'), d: 'dnp' }, { t: at('2026-12-09T10:10:30'), d: 'confirmed' }] });
+  assert.equal(r.wa1_delay_sec, 30); assert.equal(r.wa1_within_1_min, true);
+  assert.equal(hm(r.call1_at), '10:03:00'); assert.equal(r.call1_within_3_min, true); assert.equal(r.call1_result, 'dnp');
+  assert.equal(r.wa2_within_5_min, true); assert.equal(r.wa2_after_call1, true);
+  assert.equal(r.call2_after_wa2_sec, 300); assert.equal(r.call2_within_5_min_of_wa2, true); assert.equal(r.call2_result, 'confirmed');
+});
+
+test('timeline: a tap is tied to its message by send_id', () => {
+  const r = tl({ order_name: '#2', order_at: at('2026-12-09T12:00:00'), status: 'cancelled', decided_by: 'whatsapp', decided_at: at('2026-12-09T12:06:00'),
+    wa_sent: [{ step: 0, at: at('2026-12-09T12:01:00'), send_id: 'b1' }, { step: 1, at: at('2026-12-09T12:05:00'), send_id: 'b2' }],
+    wa_taps: [{ event: 'clicked_cancel', at: at('2026-12-09T12:06:00'), send_id: 'b2' }],
+    dials: [at('2026-12-09T12:03:00')], calls: [{ t: at('2026-12-09T12:03:10'), d: 'dnp' }] });
+  assert.equal(r.wa1_tap, 'None');
+  assert.equal(r.wa2_tap, 'Cancel'); assert.equal(r.wa2_tap_after_sec, 60);
+});
+
+test('timeline: a tap with no send_id belongs to the last message sent before it', () => {
+  const two = [{ step: 0, at: at('2026-12-09T13:01:00'), send_id: 'c1' }, { step: 1, at: at('2026-12-09T13:05:00'), send_id: 'c2' }];
+  const late = tl({ order_at: at('2026-12-09T13:00:00'), wa_sent: two, wa_taps: [{ event: 'clicked_confirm', at: at('2026-12-09T13:07:00'), send_id: null }] });
+  assert.equal(late.wa2_tap, 'Confirm'); assert.equal(late.wa1_tap, 'None');
+  const early = tl({ order_at: at('2026-12-09T13:00:00'), wa_sent: two, wa_taps: [{ event: 'clicked_confirm', at: at('2026-12-09T13:03:00'), send_id: null }] });
+  assert.equal(early.wa1_tap, 'Confirm'); assert.equal(early.wa2_tap, 'None');
+});
+
+test('timeline: a step settled before it fell due is not applicable, not a miss', () => {
+  // confirmed on the WhatsApp tap at +2 min, so call 1 (due at +3) was never needed
+  const r = tl({ order_at: at('2026-12-09T11:00:00'), status: 'confirmed', decided_by: 'whatsapp', decided_at: at('2026-12-09T11:02:00'),
+    wa_sent: [{ step: 0, at: at('2026-12-09T11:00:40'), send_id: 'a1' }],
+    wa_taps: [{ event: 'clicked_confirm', at: at('2026-12-09T11:02:00'), send_id: 'a1' }] });
+  assert.equal(r.wa1_tap, 'Confirm'); assert.equal(r.wa1_tap_after_sec, 80);
+  assert.equal(r.call1_at, null);
+  assert.equal(r.call1_within_3_min, null);          // null, not false: no call was owed
+  assert.equal(r.call2_within_5_min_of_wa2, null);   // message 2 never went out
+});
+
+test('timeline: an open order with no call IS a miss', () => {
+  const r = tl({ order_at: at('2026-12-09T14:00:00'), status: 'pending',
+    wa_sent: [{ step: 0, at: at('2026-12-09T14:03:00'), send_id: 'd1' }] });
+  assert.equal(r.wa1_within_1_min, false);
+  assert.equal(r.call1_within_3_min, false);         // still owed a call and never got one
+  assert.equal(r.decided_by, null); assert.equal(r.sec_to_decision, null);
+});
+
+test('timeline: the clock starts at opening time for an early order', () => {
+  const r = tl({ order_at: at('2026-12-09T06:00:00'), status: 'confirmed', decided_by: 'call_centre', decided_at: at('2026-12-09T09:01:00'),
+    wa_sent: [{ step: 0, at: at('2026-12-09T08:57:30'), send_id: 'e1' }],
+    dials: [at('2026-12-09T08:59:00')], calls: [{ t: at('2026-12-09T08:59:30'), d: 'confirmed' }] });
+  assert.equal(hm(r.clock_started), '08:57:00');
+  assert.equal(r.wa1_within_1_min, true); assert.equal(r.call1_within_3_min, true);
+});
+
+test('timeline: nothing happened, and the empty list', () => {
+  const r = tl({ order_at: at('2026-12-09T15:00:00') });
+  assert.equal(r.wa1_at, null); assert.equal(r.wa1_tap, null); assert.equal(r.calls_made, 0);
+  assert.equal(f.buildTimeline([], s).totals.orders, 0);
+});
+
+test('timeline totals: percentages count only the orders a promise applies to', () => {
+  const t = f.buildTimeline([
+    // confirmed on WhatsApp before call 1 was due: never needed a call
+    { order_name: '#1', order_at: at('2026-12-09T10:00:00'), status: 'confirmed', decided_by: 'whatsapp', decided_at: at('2026-12-09T10:02:00'),
+      wa_sent: [{ step: 0, at: at('2026-12-09T10:00:30'), send_id: 'x' }], wa_taps: [{ event: 'clicked_confirm', at: at('2026-12-09T10:02:00'), send_id: 'x' }], dials: [], calls: [] },
+    // called on time, still open
+    { order_name: '#2', order_at: at('2026-12-09T11:00:00'), status: 'pending', decided_by: null, decided_at: null,
+      wa_sent: [{ step: 0, at: at('2026-12-09T11:05:00'), send_id: 'y' }], wa_taps: [], dials: [at('2026-12-09T11:01:00')], calls: [{ t: at('2026-12-09T11:01:30'), d: 'dnp' }] },
+  ], s).totals;
+  assert.equal(t.orders, 2);
+  assert.equal(t.wa1_sent, 2); assert.equal(t.wa1_within_1_min, 1); assert.equal(t.wa1_within_1_min_pct, 50);
+  assert.equal(t.wa1_tapped, 1);
+  assert.equal(t.not_needed, 1);                     // order 1 was settled first
+  assert.equal(t.call1_expected, 1);                 // so only order 2 owed a call
+  assert.equal(t.call1_within_3_min, 1);
+  assert.equal(t.call1_within_3_min_pct, 100);       // 1 of 1, not 1 of 2
+  assert.equal(t.confirmed, 1); assert.equal(t.open, 1);
+});
