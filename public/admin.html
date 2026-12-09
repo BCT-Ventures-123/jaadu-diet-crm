@@ -528,12 +528,15 @@ var FL_BY = { whatsapp: 'WhatsApp', call_centre: 'Call centre', aman: 'Aman', iv
 var FL_CALLED = { within_3_min: 'Within 3 min', within_5_min: '3 to 5 min', later: 'Later than 5 min', not_called: 'Not called' };
 function flHm(s) { return s ? new Date(s).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '—'; }
 function flDur(s) { if (s === null || s === undefined) return '—'; return Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
+// Flow days are India dates. The API sends an instant, and midnight in India is 18:30 UTC the day
+// before, so slicing the ISO string would print the previous day at both ends of the window.
+function flDay(s) { return new Date(s).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); }
 async function loadFlow() {
   if (!$('fl-from').value) { $('fl-from').value = today(); $('fl-to').value = today(); }
   $('fl-note').innerHTML = '<span class="spin"></span> Loading…';
   try {
     var d = await api('/api/admin/flow/report?from=' + $('fl-from').value + '&to=' + $('fl-to').value); FLOW = d;
-    $('fl-note').textContent = 'Flow days ' + d.flow_from.slice(0, 10) + ' to ' + d.flow_to.slice(0, 10) + (d.active ? ' (running)' : ' (not running now)') + '. Real COD tea orders given to the call centre; no test orders. "Called" counts from the moment the agent pressed Call (or the 9ance record); until a dial is recorded, the time the result was saved is used.';
+    $('fl-note').textContent = 'Flow days ' + flDay(d.flow_from) + ' to ' + flDay(d.flow_to) + (d.active ? ' (running)' : ' (not running now)') + '. Real COD tea orders given to the call centre; no test orders. "Called" counts from the moment the agent pressed Call (or the 9ance record); until a dial is recorded, the time the result was saved is used.';
     function card(v, l) { return '<div class="card"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
     var a = d.report1.totals, b = d.report2.totals;
     $('fl-c1').innerHTML = card(a.orders, 'Orders') + card(a.called_within_3_min + ' (' + a.within_3_min_pct + '%)', 'Called within 3 min') + card(a.called_within_5_min + ' (' + a.within_5_min_pct + '%)', 'Called within 5 min') + card(a.called_later, 'Called later') + card(a.not_called, 'Not called') +
