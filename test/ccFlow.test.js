@@ -214,7 +214,7 @@ test('timeline: nothing happened, and the empty list', () => {
   assert.equal(f.buildTimeline([], s).totals.orders, 0);
 });
 
-test('timeline totals: percentages count only the orders a promise applies to', () => {
+test('timeline totals: every percentage is out of all the orders in the range', () => {
   const t = f.buildTimeline([
     // confirmed on WhatsApp before call 1 was due: never needed a call
     { order_name: '#1', order_at: at('2026-12-09T10:00:00'), status: 'confirmed', decided_by: 'whatsapp', decided_at: at('2026-12-09T10:02:00'),
@@ -229,6 +229,33 @@ test('timeline totals: percentages count only the orders a promise applies to', 
   assert.equal(t.not_needed, 1);                     // order 1 was settled first
   assert.equal(t.call1_expected, 1);                 // so only order 2 owed a call
   assert.equal(t.call1_within_3_min, 1);
-  assert.equal(t.call1_within_3_min_pct, 100);       // 1 of 1, not 1 of 2
-  assert.equal(t.confirmed, 1); assert.equal(t.open, 1);
+  assert.equal(t.call1_within_3_min_pct, 50);        // 1 of 2 orders: the denominator is always the orders
+  assert.equal(t.confirmed, 1); assert.equal(t.confirmed_pct, 50);
+  assert.equal(t.open, 1); assert.equal(t.open_pct, 50);
+  assert.equal(t.confirmed_by_whatsapp, 1); assert.equal(t.confirmed_by_whatsapp_pct, 50);
+  assert.equal(t.confirmed_by_call_centre, 0); assert.equal(t.confirmed_by_call_centre_pct, 0);
+});
+
+test('timeline: call 2 is also measured against the 10 minute promise from the clock', () => {
+  const on = tl({ order_at: at('2026-12-09T10:00:00'), status: 'confirmed', decided_by: 'call_centre', decided_at: at('2026-12-09T10:10:30'),
+    wa_sent: [{ step: 0, at: at('2026-12-09T10:00:30'), send_id: 'm1' }, { step: 1, at: at('2026-12-09T10:05:00'), send_id: 'm2' }],
+    dials: [at('2026-12-09T10:03:00'), at('2026-12-09T10:09:30')],
+    calls: [{ t: at('2026-12-09T10:03:10'), d: 'dnp' }, { t: at('2026-12-09T10:10:00'), d: 'confirmed' }] });
+  assert.equal(on.call2_within_10_min, true);        // 9m30s from the clock
+  const late = tl({ order_at: at('2026-12-09T10:00:00'), status: 'pending',
+    wa_sent: [{ step: 0, at: at('2026-12-09T10:00:30'), send_id: 'm1' }, { step: 1, at: at('2026-12-09T10:05:00'), send_id: 'm2' }],
+    dials: [at('2026-12-09T10:03:00'), at('2026-12-09T10:14:00')],
+    calls: [{ t: at('2026-12-09T10:03:10'), d: 'dnp' }, { t: at('2026-12-09T10:14:10'), d: 'dnp' }] });
+  assert.equal(late.call2_within_10_min, false);     // 14 minutes
+  assert.equal(late.call2_within_5_min_of_wa2, false);
+});
+
+test('timeline: exactly on the mark counts as within, and earlier certainly does', () => {
+  const exact = tl({ order_at: at('2026-12-09T10:00:00'), status: 'pending',
+    wa_sent: [{ step: 0, at: at('2026-12-09T10:01:00'), send_id: 'x' }], dials: [at('2026-12-09T10:03:00')], calls: [{ t: at('2026-12-09T10:03:00'), d: 'dnp' }] });
+  assert.equal(exact.wa1_within_1_min, true);        // exactly 60 seconds
+  assert.equal(exact.call1_within_3_min, true);      // exactly 3 minutes
+  const early = tl({ order_at: at('2026-12-09T10:00:00'), status: 'pending',
+    wa_sent: [{ step: 0, at: at('2026-12-09T10:00:10'), send_id: 'x' }], dials: [at('2026-12-09T10:02:00')], calls: [{ t: at('2026-12-09T10:02:00'), d: 'dnp' }] });
+  assert.equal(early.call1_within_3_min, true);      // minute 2 is within 3 minutes
 });

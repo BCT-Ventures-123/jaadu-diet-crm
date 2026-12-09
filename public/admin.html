@@ -103,7 +103,7 @@
   <h3>The first 10 minutes</h3>
   <div class="cards" id="fl-c2"></div>
   <h3>Every order, step by step</h3>
-  <div style="font-size:0.75rem;color:var(--muted);margin:-6px 0 10px">Order, then message 1, call 1, message 2 and call 2 in the order they happened, with what the customer tapped and whether each step met its promise (message 1 within 1 minute, call 1 within 3 minutes, message 2 within 5 minutes, call 2 within 5 minutes of message 2).</div>
+  <div style="font-size:0.75rem;color:var(--muted);margin:-6px 0 10px">Order, then message 1, call 1, message 2 and call 2 in the order they happened, with what the customer tapped and whether each step met its promise (message 1 within 1 minute, call 1 within 3 minutes, message 2 within 5 minutes, call 2 within 10 minutes). A step that was never owed - the order was already settled before it fell due - is left blank instead of counting as a miss. Every percentage is out of all orders in the range.</div>
   <div class="tw"><table id="fl-t3"></table></div>
 </div><div class="pane" id="p-callyzer">
   <div class="filters" id="f-cz">
@@ -542,17 +542,25 @@ async function loadFlow() {
     function card(v, l) { return '<div class="card"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
     var a = d.report1.totals, b = d.report2.totals;
     var c3 = d.report3.totals;
+    var P = function (n, p) { return n + ' (' + p + '%)'; };
     $('fl-c1').innerHTML = card(c3.orders, 'Orders') +
-      card(c3.wa1_sent + ' (' + c3.wa1_within_1_min + ' in 1 min, ' + c3.wa1_within_1_min_pct + '%)', 'WhatsApp 1 sent') +
-      card(c3.wa1_tapped, 'Tapped on message 1') +
-      card(c3.call1_made + ' / ' + c3.call1_expected, 'Call 1 made / needed') +
-      card(c3.call1_within_3_min + ' (' + c3.call1_within_3_min_pct + '%)', 'Call 1 within 3 min') +
+      card(P(c3.wa1_within_1_min, c3.wa1_within_1_min_pct), 'WhatsApp 1 within 1 minute') +
+      card(P(c3.call1_within_3_min, c3.call1_within_3_min_pct), 'Call 1 within 3 minutes') +
+      card(P(c3.wa2_within_5_min, c3.wa2_within_5_min_pct), 'WhatsApp 2 within 5 minutes') +
+      card(P(c3.call2_within_10_min, c3.call2_within_10_min_pct), 'Call 2 within 10 minutes') +
+      card(P(c3.call2_within_5_min_of_wa2, c3.call2_within_5_min_pct), 'Call 2 within 5 minutes of WA 2') +
+      card(c3.wa1_sent + ' / ' + c3.wa2_sent, 'WhatsApp 1 / 2 sent') +
+      card(P(c3.wa1_tapped, c3.wa1_tapped_pct) + ' / ' + P(c3.wa2_tapped, c3.wa2_tapped_pct), 'Tapped on message 1 / 2') +
+      card(c3.call1_made + ' / ' + c3.call2_made, 'Call 1 / call 2 made') +
       card(c3.not_needed, 'Settled before call 1 was due') +
-      card(c3.wa2_sent + ' (' + c3.wa2_within_5_min_pct + '%)', 'WhatsApp 2 sent / in 5 min') +
-      card(c3.wa2_tapped, 'Tapped on message 2') +
-      card(c3.call2_made + ' (' + c3.call2_within_5_min_pct + '%)', 'Call 2 / within 5 min of WA 2') +
-      card(a.confirmed + ' (' + a.confirmed_pct + '%)', 'Confirmed') + card(a.confirmed_by_whatsapp, 'by WhatsApp') + card(a.confirmed_by_call_centre, 'by Call centre') +
-      card(a.cancelled, 'Cancelled') + card(a.open, 'Still open');
+      card(P(c3.confirmed, c3.confirmed_pct), 'Confirmed') +
+      card(P(c3.confirmed_by_whatsapp, c3.confirmed_by_whatsapp_pct), 'Confirmed by WhatsApp') +
+      card(P(c3.confirmed_by_call_centre, c3.confirmed_by_call_centre_pct), 'Confirmed by call centre') +
+      card(P(c3.confirmed_by_ivr, c3.confirmed_by_ivr_pct), 'Confirmed by IVR') +
+      card(P(c3.confirmed_by_aman, c3.confirmed_by_aman_pct), 'Confirmed by Aman') +
+      card(P(c3.confirmed_by_other, c3.confirmed_by_other_pct), 'Confirmed by other') +
+      card(P(c3.cancelled, c3.cancelled_pct), 'Cancelled') +
+      card(P(c3.open, c3.open_pct), 'Still open');
     $('fl-c2').innerHTML = card(b.orders, 'Orders') + card(b.called_in_10_min, 'Called in 10 min') + card(b.calls_in_10_min, 'Calls made in 10 min') + card(b.confirmed_in_10_min + ' (' + b.confirmed_in_10_min_pct + '%)', 'Confirmed in 10 min') +
       card(b.confirmed_in_10_min_by_whatsapp, 'by WhatsApp') + card(b.confirmed_in_10_min_by_call_centre, 'by Call centre') + card(b.confirmed_in_10_min_by_aman + b.confirmed_in_10_min_by_ivr + b.confirmed_in_10_min_by_other, 'by Aman / IVR / other') +
       card(b.cancelled_in_10_min, 'Cancelled in 10 min') + card(b.open_after_10_min, 'Open after 10 min') + card(b.still_open_now, 'Still open now') + card(b.in_backlog_now, 'In backlog now');
@@ -564,21 +572,22 @@ async function loadFlow() {
       ['Order time', function (r) { return flHm(r.order_at); }],
       ['WA 1 sent', function (r) { return flHm(r.wa1_at); }],
       ['WA 1 after', function (r) { return flDur(r.wa1_delay_sec); }],
-      ['WA 1 in 1 min', function (r) { return YN(r.wa1_within_1_min); }, 0, 1],
+      ['WA 1 within 1 minute', function (r) { return YN(r.wa1_within_1_min); }, 0, 1],
       ['WA 1 tap', function (r) { return TAP(r.wa1_tap); }, 0, 1],
       ['WA 1 tap at', function (r) { return flHm(r.wa1_tap_at); }],
       ['Call 1 at', function (r) { return flHm(r.call1_at); }],
       ['Call 1 after', function (r) { return flDur(r.call1_after_sec); }],
-      ['Call 1 in 3 min', function (r) { return YN(r.call1_within_3_min); }, 0, 1],
+      ['Call 1 within 3 minutes', function (r) { return YN(r.call1_within_3_min); }, 0, 1],
       ['Call 1 result', function (r) { return r.call1_result || '—'; }],
       ['WA 2 sent', function (r) { return flHm(r.wa2_at); }],
       ['WA 2 after call 1', function (r) { return YN(r.wa2_after_call1); }, 0, 1],
-      ['WA 2 in 5 min', function (r) { return YN(r.wa2_within_5_min); }, 0, 1],
+      ['WA 2 within 5 minutes', function (r) { return YN(r.wa2_within_5_min); }, 0, 1],
       ['WA 2 tap', function (r) { return TAP(r.wa2_tap); }, 0, 1],
       ['WA 2 tap at', function (r) { return flHm(r.wa2_tap_at); }],
       ['Call 2 at', function (r) { return flHm(r.call2_at); }],
       ['Call 2 after WA 2', function (r) { return flDur(r.call2_after_wa2_sec); }],
-      ['Call 2 in 5 min of WA 2', function (r) { return YN(r.call2_within_5_min_of_wa2); }, 0, 1],
+      ['Call 2 within 5 minutes of WA 2', function (r) { return YN(r.call2_within_5_min_of_wa2); }, 0, 1],
+      ['Call 2 within 10 minutes', function (r) { return YN(r.call2_within_10_min); }, 0, 1],
       ['Call 2 result', function (r) { return r.call2_result || '—'; }],
       ['Status', function (r) { return r.status; }],
       ['Decided by', function (r) { return r.decided_by ? FL_BY[r.decided_by] || r.decided_by : '—'; }],
