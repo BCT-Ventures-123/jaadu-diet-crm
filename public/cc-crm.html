@@ -124,6 +124,7 @@
 <div class="tabs-bar">
   <div class="tab active" data-tab="fresh">Fresh Leads <span class="count" id="countFresh">0</span></div>
   <div class="tab" data-tab="callbacks">Callbacks <span class="count" id="countCb">0</span></div>
+  <div class="tab" data-tab="calllog">Call logs</div>
   <div class="tab" data-tab="ccreport">Daily Report</div>
 </div>
 
@@ -149,6 +150,22 @@
   </table></div>
 </div>
 
+<div class="tab-content" id="tab-calllog">
+  <div class="toolbar" style="flex-wrap:wrap;gap:8px">
+    <label style="font-size:.8rem">From <input type="date" id="clFrom" style="padding:4px"></label>
+    <label style="font-size:.8rem">To <input type="date" id="clTo" style="padding:4px"></label>
+    <input id="clPhone" placeholder="Customer phone" style="padding:5px 8px" maxlength="15">
+    <label style="font-size:.8rem">Agent <select id="clAgent" style="padding:4px"><option value="">All</option></select></label>
+    <label style="font-size:.8rem"><input type="checkbox" id="clMine"> Only my calls</label>
+    <label style="font-size:.8rem"><input type="checkbox" id="clConn"> Connected only</label>
+    <button class="btn-refresh" onclick="loadCallLog()">Search</button>
+    <span class="toolbar-info" id="clInfo"></span>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Time</th><th>Order</th><th>Customer</th><th>Phone</th><th>Agent</th><th>Result</th><th>Talk</th><th>Outcome</th><th>Recording</th></tr></thead>
+    <tbody id="clBody"></tbody>
+  </table></div>
+</div>
 <div class="tab-content" id="tab-ccreport"><div id="ccReportMount"></div></div>
 
 <div class="modal-overlay" id="modalBg">
@@ -200,7 +217,68 @@ document.querySelectorAll('.tab').forEach(function (tab) {
   });
 });
 
-async function logout() { try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {} location.href = '/login.html'; }
+
+// ---- call logs: every call the call centre made, with its order and recording ----------------
+var CL_LOADED = false;
+function clHm(s) { return s ? new Date(s).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true }) : "\u2014"; }
+function clDur(s) { s = Number(s) || 0; return s ? Math.floor(s / 60) + "m " + (s % 60) + "s" : "\u2014"; }
+function clToday() { return new Date(Date.now() + 19800000).toISOString().slice(0, 10); }
+async function loadCallLog() {
+  var body = $("clBody"), info = $("clInfo");
+  if (!$("clFrom").value) { $("clFrom").value = clToday(); $("clTo").value = clToday(); }
+  info.textContent = "Loading\u2026";
+  var q = "from=" + encodeURIComponent($("clFrom").value) + "&to=" + encodeURIComponent($("clTo").value);
+  if ($("clPhone").value.trim()) q += "&phone=" + encodeURIComponent($("clPhone").value.trim());
+  if ($("clAgent").value) q += "&agent=" + encodeURIComponent($("clAgent").value);
+  if ($("clMine").checked) q += "&mine=1";
+  if ($("clConn").checked) q += "&connected=1";
+  try {
+    var d = await api("/api/cc/call/log?" + q);
+    var rows = d.calls || [];
+    // keep the agent list in step with what came back, without losing the current choice
+    var sel = $("clAgent"), cur = sel.value, names = [];
+    rows.forEach(function (c) { if (c.agent_name && names.indexOf(c.agent_name) < 0) names.push(c.agent_name); });
+    if (names.length) {
+      names.sort();
+      if (cur && names.indexOf(cur) < 0) names.push(cur);
+      sel.innerHTML = '<option value="">All</option>' + names.map(function (n) {
+        return '<option value="' + esc(n) + '"' + (n === cur ? " selected" : "") + '>' + esc(n) + "</option>"; }).join("");
+    }
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:18px;color:var(--dim)">No calls for this search.</td></tr>';
+      info.textContent = d.configured ? "0 calls" : "The cloud dialer is not set up yet.";
+      return;
+    }
+    body.innerHTML = rows.map(function (c) {
+      var rec = c.has_recording
+        ? '<audio controls preload="none" style="height:30px;max-width:190px" src="/api/cc/call/recording/' + encodeURIComponent(c.call_id) + '"></audio>'
+        : '<span style="color:var(--dim)">\u2014</span>';
+      var result = c.connected ? '<span style="color:#059669;font-weight:700">Connected</span>' : esc(c.status || "not connected");
+      return "<tr>" +
+        "<td>" + clHm(c.at) + "</td>" +
+        "<td>" + esc(c.order_name || "\u2014") + "</td>" +
+        "<td>" + esc(c.customer_name || "\u2014") + "</td>" +
+        "<td>" + esc(c.customer_number || "\u2014") + "</td>" +
+        "<td>" + esc(c.agent_name || "\u2014") + "</td>" +
+        "<td>" + result + "</td>" +
+        "<td>" + clDur(c.talk_secs) + "</td>" +
+        "<td>" + esc(c.disposition || "\u2014") + "</td>" +
+        "<td>" + rec + "</td>" +
+      "</tr>";
+    }).join("");
+    var conn = rows.filter(function (c) { return c.connected; }).length;
+    info.textContent = rows.length + " call(s) \u00b7 " + conn + " connected";
+  } catch (e) {
+    if (e && e.message === "login") return;
+    body.innerHTML = "";
+    info.textContent = e.message || "Could not load the call log";
+  }
+}
+document.querySelectorAll('.tab[data-tab="calllog"]').forEach(function (t) {
+  t.addEventListener("click", function () { if (!CL_LOADED) { CL_LOADED = true; loadCallLog(); } });
+});
+
+async function logout() { try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) {} location.href = "/login.html"; }
 
 function ageStr(m) {
   if (!m) return '—'; m = Math.round(m);

@@ -157,6 +157,48 @@ module.exports = function setup({ db, dbOne, client = nin.createClient() }) {
         res.json({ configured: S().configured, calls: rows.map(c => ({ call_id: c.call_id, order_name: c.order_name, customer_number: c.customer_number, status: c.status, connected: c.connected, talk_secs: c.talk_secs, at: c.started_at || c.initiated_at })) });
       } catch (err) { send(res, err); }
     });
+    // ------------------------------------------------------------ call centre: call logs
+    // What the floor needs when a customer rings back or an order is disputed: every call the call
+    // centre made on a day, which order it belonged to, and the recording. Aman is not part of this.
+    app.get('/api/cc/call/log', async (req, res) => {
+      try {
+        if (req.agent.role === 'aman') throw user(403, 'The call log is for the call centre only.');
+        await ndb.ensureTables(db);
+        const from = isDay(req.query.from) ? req.query.from : istToday();
+        const to = isDay(req.query.to) ? req.query.to : from;
+        const q = { from, to, limit: 500 };
+        if (req.query.phone) q.phone = req.query.phone;
+        if (req.query.agent) q.agent = String(req.query.agent).slice(0, 80);
+        if (UUID_RE.test(String(req.query.order_id || ''))) q.order_id = req.query.order_id;
+        if (req.query.connected === '1' || req.query.connected === '0') q.connected = req.query.connected;
+        if (req.query.mine === '1') q.crm_agent_id = req.agent.id;        // the caller's own calls only
+        const rows = await ndb.listCalls(db, q);
+        res.json({
+          configured: S().configured, from, to,
+          calls: rows.map(c => ({
+            call_id: c.call_id, order_id: c.order_id, order_name: c.order_name, customer_name: c.customer_name,
+            customer_number: c.customer_number, agent_name: c.agent_name, direction: c.direction,
+            status: c.status, connected: c.connected, talk_secs: c.talk_secs, ring_secs: c.ring_secs,
+            disposition: c.disposition, has_recording: c.has_recording, at: c.started_at || c.initiated_at,
+          })),
+        });
+      } catch (err) { send(res, err); }
+    });
+    // The recording itself, streamed straight through from 9ance: nothing is stored here, and the id
+    // must already be a call we hold, so this cannot be used to fish for other tenants' recordings.
+    app.get('/api/cc/call/recording/:id', async (req, res) => {
+      try {
+        if (req.agent.role === 'aman') throw user(403, 'The call log is for the call centre only.');
+        needConfig();
+        const row = await dbOne(`SELECT call_id FROM nineance_calls WHERE call_id = $1`, [String(req.params.id).slice(0, 80)]);
+        if (!row) throw user(404, 'Call not found');
+        const r = await client.recording(row.call_id, req.query.download === '1');
+        if (r.headers && r.headers['content-type']) res.setHeader('Content-Type', r.headers['content-type']);
+        if (req.query.download === '1') res.setHeader('Content-Disposition', 'attachment; filename="call-' + row.call_id + '.mp3"');
+        r.data.on('error', () => res.end());
+        r.data.pipe(res);
+      } catch (err) { send(res, err); }
+    });
     // Is the dialer ready for this login? (the call button uses it to explain a missing mapping before the click)
     app.get('/api/cc/call/ready', async (req, res) => {
       try {
