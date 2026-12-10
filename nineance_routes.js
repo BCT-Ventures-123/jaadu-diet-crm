@@ -2,6 +2,7 @@
 // Wiring (server.js): const nineance = require('./nineance_routes')({ db, dbOne }); pass nineance.afterDisposition to cc_routes; nineance.mount(app) after cc_routes (so /api/cc needs a login and /api/admin needs admin);
 // setInterval(nineance.tick, 60000) pulls 9ance's call history every minute. Everything is off until NINEANCE_EMAIL and NINEANCE_PASSWORD are set.
 const nin = require('./lib/nineance');
+const flowDb = require('./lib/ccFlowDb');
 const ndb = require('./lib/nineanceDb');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +43,78 @@ module.exports = function setup({ db, dbOne, client = nin.createClient() }) {
     } catch (e) { console.error('[9ance] outcome not copied:', e.message); }
   }
 
+  // The dial template barely changes, so it is fetched once and kept for a few minutes rather than
+  // asked for on every dial. NINEANCE_BROWSER_PHONE_URL skips the fetch entirely.
+  let tplCache = { at: 0, url: null };
+  async function dialTemplate() {
+    const s = S();
+    if (s.browserPhoneUrl) return s.browserPhoneUrl;
+    if (tplCache.url && Date.now() - tplCache.at < 10 * 60000) return tplCache.url;
+    try {
+      needConfig();
+      const cfg = await client.softphoneConfig();
+      const bp = (cfg && cfg.browser_phone) || {};
+      if (bp.enabled === false) throw user(503, '9ance has not enabled the browser phone for this account.');
+      const url = s.browserPhoneIdentity === 'shared' ? (bp.dial_url_template_with_client || bp.dial_url_template) : bp.dial_url_template;
+      if (!url) throw user(503, '9ance did not return a browser phone address for this account.');
+      tplCache = { at: Date.now(), url };
+      return url;
+    } catch (e) {
+      // 9ance unreachable, or answering badly: carry on with the address that worked last rather
+      // than stopping the whole floor from calling. Only a first run with nothing cached fails.
+      if (tplCache.url) { console.error('[9ance] browser phone address not refreshed, using the last one:', e.message); return tplCache.url; }
+      throw e;
+    }
+  }
+
+  // Everything /api/cc/call checks before it rings: the call centre only, a real lead, not on the Do
+  // Not Call list, theirs to work, not locked by somebody else, and a usable number.
+  async function guardLead(req) {
+    const a = req.agent;
+    if (a.role === 'aman') throw user(403, 'The cloud dialer is for the call centre only.');
+    const id = req.body && req.body.order_id;
+    if (!UUID_RE.test(String(id))) throw user(400, 'Invalid order_id');
+    const o = await dbOne(`SELECT id, customer_phone, assigned_to, confirmation_status, dnc, lead_locked_by FROM orders_master WHERE id = $1`, [id]);
+    if (!o) throw user(404, 'Lead not found');
+    if (o.dnc) throw user(400, 'This customer is on the Do Not Call list.');
+    if (o.assigned_to !== 'CC' && a.role !== 'admin') throw user(403, 'This lead belongs to the in-house team.');
+    if (o.lead_locked_by && o.lead_locked_by !== a.display_name) throw user(409, 'Being handled by ' + o.lead_locked_by + '.');
+    const phone = nin.normPhone(o.customer_phone);
+    if (phone.length !== 10) throw user(400, 'This order has no valid phone number.');
+    return { agent: a, id, phone };
+  }
+
   function mount(app) {
+    // ------------------------------------------------------------ call centre: browser phone
+    // The caller talks through 9ance's own page in a popup, so no handset and no SIM. The dial is
+    // written to cc_flow_dials here, the moment the button is pressed: the fast flow report measures
+    // "called within 3 minutes" from that row, and the call itself only reaches us a minute later
+    // through the history sync.
+    app.post('/api/cc/call/browser', async (req, res) => {
+      try {
+        const s = S();
+        if (!s.browserPhone) throw user(503, 'The browser phone is switched off (NINEANCE_BROWSER_PHONE).');
+        const { agent, id, phone } = await guardLead(req);
+        const key = id + ':' + agent.id, t = lastClick.get(key) || 0;
+        if (Date.now() - t < 20000) throw user(429, 'A call to this customer was just started. Please wait a few seconds.');
+        lastClick.set(key, Date.now());
+        if (lastClick.size > 500) for (const [k, v] of lastClick) if (Date.now() - v > 60000) lastClick.delete(k);
+        let url;
+        try { url = nin.dialUrl(await dialTemplate(), phone); }
+        catch (e) { lastClick.delete(key); throw (e && e.userFacing) ? e : user(502, e.message); }
+        // The page opens the window before it asks us, so it already knows whether the browser
+        // allowed it. A blocked window means no call was placed: recording a dial then would tell
+        // the fast flow report the customer was called when nobody spoke to them.
+        const opened = !(req.body && req.body.popup_open === false);
+        if (opened) {
+          try { await flowDb.logDial(db, id, agent.display_name); } catch (e) { console.error('[9ance] dial not logged:', e.message); }
+        } else {
+          lastClick.delete(key);                                    // let them retry the moment pop-ups are allowed
+        }
+        res.json({ success: true, dial_url: url, dial_logged: opened, message: 'Opening the dialer. Use your headset.' });
+      } catch (err) { send(res, err); }
+    });
+
     // ------------------------------------------------------------ call centre: click-to-call
     app.post('/api/cc/call', async (req, res) => {
       try {
@@ -88,11 +160,15 @@ module.exports = function setup({ db, dbOne, client = nin.createClient() }) {
     // Is the dialer ready for this login? (the call button uses it to explain a missing mapping before the click)
     app.get('/api/cc/call/ready', async (req, res) => {
       try {
-        if (req.agent.role === 'aman') return res.json({ ready: false, reason: 'in_house' });
-        if (!S().configured) return res.json({ ready: false, reason: 'not_configured' });
+        const s = S();
+        if (req.agent.role === 'aman') return res.json({ ready: false, reason: 'in_house', mode: 'phone' });
+        // The browser phone needs no agent mapping - 9ance's page signs the caller in itself - and
+        // no account either when the address is pinned, which is how it runs on a dev machine.
+        if (s.browserPhone && (s.browserPhoneUrl || s.configured)) return res.json({ ready: true, mode: 'browser' });
+        if (!s.configured) return res.json({ ready: false, reason: 'not_configured', mode: 'phone' });
         await ndb.ensureTables(db);
         const agent = await ndb.agentFor(db, req.agent.id);
-        res.json(agent ? { ready: true } : { ready: false, reason: 'not_mapped' });
+        res.json(agent ? { ready: true, mode: 'phone' } : { ready: false, reason: 'not_mapped', mode: 'phone' });
       } catch (err) { send(res, err); }
     });
 

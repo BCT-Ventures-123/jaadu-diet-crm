@@ -167,3 +167,44 @@ test('didFromAgent: effective_did wins over default_did (it is the number actual
   assert.equal(d.did_id, 'new-id');
   assert.equal(d.did_last10, '7935486403');
 });
+
+// ---------------------------------------------------------------- browser phone (call centre)
+test('browser phone: off unless switched on, and the identity choice', () => {
+  assert.equal(nin.settings({}).browserPhone, false);
+  assert.equal(nin.settings({ NINEANCE_BROWSER_PHONE: 'on' }).browserPhone, true);
+  assert.equal(nin.settings({ NINEANCE_BROWSER_PHONE: 'ON' }).browserPhone, true);
+  assert.equal(nin.settings({ NINEANCE_BROWSER_PHONE: 'yes' }).browserPhone, false);   // only "on" turns it on
+  assert.equal(nin.settings({}).browserPhoneIdentity, 'agent');
+  assert.equal(nin.settings({ NINEANCE_BROWSER_PHONE_IDENTITY: 'shared' }).browserPhoneIdentity, 'shared');
+  assert.equal(nin.settings({ NINEANCE_BROWSER_PHONE_URL: ' https://x/p?mobile={mobile} ' }).browserPhoneUrl, 'https://x/p?mobile={mobile}');
+});
+
+test('dialUrl: builds the link, and normalises whatever shape the number is stored in', () => {
+  const t = 'https://sip.example.com/Phone/indexNew.php?mobile={mobile}';
+  assert.equal(nin.dialUrl(t, '9876543210'), 'https://sip.example.com/Phone/indexNew.php?mobile=9876543210');
+  assert.equal(nin.dialUrl(t, '09876543210'), 'https://sip.example.com/Phone/indexNew.php?mobile=9876543210');
+  assert.equal(nin.dialUrl(t, '+91 98765 43210'), 'https://sip.example.com/Phone/indexNew.php?mobile=9876543210');
+  assert.equal(nin.dialUrl(t, '919876543210'), 'https://sip.example.com/Phone/indexNew.php?mobile=9876543210');
+  // the shared-identity template carries the client id before the number and must survive untouched
+  const w = 'https://sip.example.com/Phone/indexNew.php?mobile=abc-123*{mobile}';
+  assert.equal(nin.dialUrl(w, '9876543210'), 'https://sip.example.com/Phone/indexNew.php?mobile=abc-123*9876543210');
+});
+
+test('dialUrl: refuses anything it cannot send a caller to safely', () => {
+  const t = 'https://x.test/p?mobile={mobile}';
+  assert.throws(() => nin.dialUrl('http://x.test/p?mobile={mobile}', '9876543210'), /must be https/);
+  assert.throws(() => nin.dialUrl('javascript:alert(1){mobile}', '9876543210'), /must be https/);
+  assert.throws(() => nin.dialUrl('https://x.test/p', '9876543210'), /placeholder/);
+  assert.throws(() => nin.dialUrl('', '9876543210'), /https/);
+  for (const bad of ['', null, undefined, '123', 'abcd']) assert.throws(() => nin.dialUrl(t, bad), /10 digit/);
+  // a longer string is not refused: normPhone keeps the last ten, as it does everywhere else
+  assert.equal(nin.dialUrl(t, '0091 98765 43210'), 'https://x.test/p?mobile=9876543210');
+});
+
+test('softphoneConfig: asks 9ance for the agent-scoped page', async () => {
+  const { client, calls } = mk((cfg) => cfg.url.endsWith('/api/auth/token/') ? ok({ access: 'A' })
+    : ok({ browser_phone: { enabled: true, dial_url_template: 'https://x/p?mobile={mobile}' } }));
+  const d = await client.softphoneConfig();
+  assert.equal(calls[calls.length - 1].url, 'https://x.test/api/telephony/agents/me/softphone-config/');
+  assert.equal(d.browser_phone.enabled, true);
+});

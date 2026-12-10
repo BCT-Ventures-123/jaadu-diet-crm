@@ -264,12 +264,36 @@ async function loadKPI() {
 // 9ance cloud dialer: the phone link rings the agent first, then the customer. Falls back to a normal tel: link only when the dialer is not set up yet.
 window.CC_DIALER = true;
 var CALL_BUSY = {};
+var CALL_MODE = 'phone';                                   // set from /api/cc/call/ready
+api('/api/cc/call/ready').then(function (r) { if (r && r.mode) CALL_MODE = r.mode; }).catch(function () {});
 document.addEventListener('click', function (ev) {
   var a = ev.target && ev.target.closest ? ev.target.closest('a[data-call]') : null;
   if (!a) return;
   ev.preventDefault();
+  if (CALL_MODE === 'browser') {
+    // The window has to be opened here, inside the click itself. Opening it after the request
+    // comes back is a popup the browser never saw the user ask for, and it gets blocked.
+    var w = window.open('', 'ninephone', 'width=430,height=700');
+    callBrowser(a.getAttribute('data-call'), w);
+    return;
+  }
   callCustomer(a.getAttribute('data-call'), a.getAttribute('href'));
 });
+// 9ance's own dialer page, opened with the customer's number already in it: headset, no handset.
+async function callBrowser(orderId, w) {
+  if (!orderId) { if (w) w.close(); return; }
+  try {
+    try { await api('/api/cc/lead/lock', { order_id: orderId }); } catch (e) { if (e && e.message === 'login') { if (w) w.close(); return; } }
+    var open_ = !!(w && !w.closed);
+    var r = await api('/api/cc/call/browser', { order_id: orderId, popup_open: open_ });
+    if (open_ && w && !w.closed) { w.location.href = r.dial_url; try { w.focus(); } catch (e) {} showToast(r.message || 'Opening the dialer.', 'success'); }
+    else showToast('Your browser blocked the dialer window. Allow pop-ups for this site, then press the number again.', 'error');
+  } catch (e) {
+    if (w && !w.closed) w.close();
+    if (e && e.message === 'login') return;
+    showToast(e.message || 'Could not start the call', 'error');
+  }
+}
 async function callCustomer(orderId, telHref) {
   if (!orderId || CALL_BUSY[orderId]) return;
   CALL_BUSY[orderId] = true;
