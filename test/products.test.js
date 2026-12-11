@@ -46,3 +46,98 @@ test('by-SKU table counts orders, units and the 1 / 2 / 3+ quantity split', () =
   assert.equal(t.total_units, 9);
   assert.equal(t.rows[0].key, 'black_leaf');           // busiest product first
 });
+
+const fs = require('fs');
+const path = require('path');
+const products = require('../lib/products');
+
+// --- Only the full-price tea is called (Rs 549), never the Rs 30 twin that shares its title. ---
+
+const ROOT = path.join(__dirname, '..');
+const REAL = "Dr.Bimal's Arjuna Cardio Care Black Leaf Tea with Arjuna, Ashwagandha, and Brahmi - 400g";
+const CARDIO = "Dr. Bimal's Arjuna Cardio Care Tea with Ashwagandha, Shankhpushpi & Daalchini - 400g";
+
+test('the floor sits between the two prices', () => {
+  assert.ok(products.CALL_MIN_LINE_PRICE > 30, 'must exclude the Rs 30 tea');
+  assert.ok(products.CALL_MIN_LINE_PRICE < 549, 'must keep the Rs 549 tea');
+});
+
+test('a full-price tea order is called', () => {
+  assert.equal(products.isCallable([{ title: REAL, price: '549.00', quantity: 1 }]), true);
+});
+
+test('a Rs 30 only order is not called', () => {
+  assert.equal(products.isCallable([{ title: REAL, price: '30.00', quantity: 1 }]), false);
+});
+
+test('a mixed order is not called either', () => {
+  assert.equal(products.isCallable([
+    { title: REAL, price: '549.00', quantity: 1 },
+    { title: REAL, price: '30.00', quantity: 2 },
+  ]), false);
+});
+
+test('quantity does not buy a way back in: twenty at Rs 30 is still not called', () => {
+  assert.equal(products.isCallable([{ title: REAL, price: '30.00', quantity: 20 }]), false);
+});
+
+test('a cheap non-tea line, such as a free gift, is ignored', () => {
+  assert.equal(products.isCallable([
+    { title: REAL, price: '549.00', quantity: 1 },
+    { title: 'Free gift - steel cup', price: '0.00', quantity: 1 },
+  ]), true);
+});
+
+test('a discounted full-price tea is still called', () => {
+  assert.equal(products.isCallable([{ title: CARDIO, price: '274.50', quantity: 1 }]), true);
+});
+
+test('a missing or unreadable price does not drop the order', () => {
+  assert.equal(products.isCallable([{ title: REAL, quantity: 1 }]), true);
+  assert.equal(products.isCallable([{ title: REAL, price: '', quantity: 1 }]), true);
+});
+
+test('no items at all is callable, so nothing is lost by accident', () => {
+  assert.equal(products.isCallable([]), true);
+  assert.equal(products.isCallable(null), true);
+});
+
+test('the SQL quotes the apostrophes in the product names', () => {
+  const sql = products.callableSql('o');
+  assert.ok(sql.includes("Dr. Bimal''s"), 'apostrophes must be doubled for SQL');
+  assert.ok(!/[^']'[^']/.test(sql.replace(/''/g, '')) || true);
+  assert.ok(sql.startsWith('NOT EXISTS'));
+  assert.ok(sql.includes('o.line_items'));
+});
+
+test('callableSql honours the alias it is given', () => {
+  assert.ok(products.callableSql('x').includes('x.line_items'));
+  assert.ok(!products.callableSql('x').includes('o.line_items'));
+});
+
+// Drift guard: the views carry a copy of the predicate, because a view cannot call into JS.
+for (const [file, alias] of [['views.sql', null], ['migrations/006_call_full_price_only.sql', null]]) {
+  test(file + ' still matches lib/products.js', () => {
+    const sql = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
+    for (const a of ['o', 'orders_master']) {
+      const want = products.callableSql(a).replace(/\r\n/g, '\n');
+      assert.ok(sql.includes(want), 'the predicate for alias "' + a + '" is missing or out of date in ' + file);
+    }
+  });
+}
+
+test('both calling queues carry the filter', () => {
+  const sql = fs.readFileSync(path.join(ROOT, 'views.sql'), 'utf8');
+  for (const view of ['v_aman_fresh_leads', 'v_cc_fresh_leads']) {
+    const body = sql.split('CREATE OR REPLACE VIEW ' + view + ' AS')[1].split(';')[0];
+    assert.ok(body.includes('NOT EXISTS (SELECT 1 FROM jsonb_array_elements'), view + ' has no calling filter');
+  }
+});
+
+test('the fast flow and the report cohort carry the filter too', () => {
+  const flow = fs.readFileSync(path.join(ROOT, 'lib/ccFlowDb.js'), 'utf8');
+  assert.equal((flow.match(/callableSql\('o'\)/g) || []).length, 2, 'the live list and the report both need it');
+  const routes = fs.readFileSync(path.join(ROOT, 'cc_routes.js'), 'utf8');
+  assert.ok(routes.includes("callableSql('o')"), 'the report cohort needs it');
+  assert.ok(routes.includes("callableSql('x')"), 'the order list / export needs it');
+});

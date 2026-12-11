@@ -26,6 +26,10 @@ WHERE assigned_to = 'InHouse'
   AND is_duplicate = FALSE
   AND is_repeat_customer = FALSE
   AND LOWER(customer_name) NOT IN ('test test', 'test', 'test order', 'dummy')
+  -- Only full-price tea: the Rs 30 twin of the Black Leaf tea is never called (lib/products.js callableSql).
+  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(orders_master.line_items) = 'array' THEN orders_master.line_items ELSE '[]'::jsonb END) li
+    WHERE NULLIF(li->>'price', '')::numeric < 100
+      AND EXISTS (SELECT 1 FROM unnest(ARRAY['Dr. Bimal''s Arjuna Cardio Care Tea with Ashwagandha, Shankhpushpi & Daalchini', 'Dr. Bimal''s Arjuna Cardio Care Black Tea with Ashwagandha, Brahmi & Daalchini', 'Dr.Bimal''s Arjuna Cardio Care Black Leaf Tea', 'Bundle of 2 - Dr. Bimal''s Arjuna Cardio Care Tea', 'Bundle of 3 - Dr. Bimal''s Arjuna Cardio Care Tea']) pfx WHERE starts_with(COALESCE(li->>'title', ''), pfx)))
 ORDER BY risk_score DESC, created_at ASC;
 
 -- 2. CC FRESH LEADS (Call Center)
@@ -61,6 +65,10 @@ WHERE assigned_to = 'CC'
       AND p.created_at < o.created_at
       AND COALESCE(p.order_status, 'new') <> 'cancelled'
   )
+  -- Only full-price tea: the Rs 30 twin of the Black Leaf tea is never called (lib/products.js callableSql).
+  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(o.line_items) = 'array' THEN o.line_items ELSE '[]'::jsonb END) li
+    WHERE NULLIF(li->>'price', '')::numeric < 100
+      AND EXISTS (SELECT 1 FROM unnest(ARRAY['Dr. Bimal''s Arjuna Cardio Care Tea with Ashwagandha, Shankhpushpi & Daalchini', 'Dr. Bimal''s Arjuna Cardio Care Black Tea with Ashwagandha, Brahmi & Daalchini', 'Dr.Bimal''s Arjuna Cardio Care Black Leaf Tea', 'Bundle of 2 - Dr. Bimal''s Arjuna Cardio Care Tea', 'Bundle of 3 - Dr. Bimal''s Arjuna Cardio Care Tea']) pfx WHERE starts_with(COALESCE(li->>'title', ''), pfx)))
 ORDER BY (callback_at IS NOT NULL) DESC, created_at ASC;
 
 -- 3. AMAN REPEAT QUEUE

@@ -731,7 +731,8 @@ module.exports = function mountCcRoutes(app, deps) {
       where.push(`x.assigned_to IN ('CC','InHouse') AND UPPER(COALESCE(x.payment_method,'')) = 'COD' AND COALESCE(x.converted_to_prepaid,FALSE) = FALSE
         AND NOT (LOWER(TRIM(COALESCE(x.customer_name,''))) IN ('test test','test','test order','dummy') OR COALESCE(x.customer_name,'') ~* '^\\s*test\\M')
         AND x.total_price >= $${params.length - 1}
-        AND EXISTS (SELECT 1 FROM jsonb_array_elements(${itemsOfX}) li, unnest($${params.length}::text[]) p WHERE starts_with(COALESCE(li->>'title',''), p))`);
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(${itemsOfX}) li, unnest($${params.length}::text[]) p WHERE starts_with(COALESCE(li->>'title',''), p))
+        AND ${productsLib.callableSql('x')}`);
     }
     const callList = cfg.CALL_DISPOSITIONS.map(d => `'${d}'`).join(',');          // fixed constants from config, not user input
     const connList = cfg.CONNECTED_DISPOSITIONS.map(d => `'${d}'`).join(',');
@@ -1198,7 +1199,8 @@ module.exports = function mountCcRoutes(app, deps) {
        WHERE COALESCE(o.shopify_created_at, o.created_at) >= $1 AND COALESCE(o.shopify_created_at, o.created_at) < $2
          AND o.assigned_to = ANY($4) AND UPPER(COALESCE(o.payment_method,'')) = 'COD' AND COALESCE(o.converted_to_prepaid,FALSE) = FALSE AND NOT ${TEST_NAME_SQL}
          AND o.total_price >= $5
-         AND EXISTS (SELECT 1 FROM jsonb_array_elements(${ITEMS_SQL}) li, unnest($6::text[]) p WHERE starts_with(COALESCE(li->>'title',''), p))`,
+         AND EXISTS (SELECT 1 FROM jsonb_array_elements(${ITEMS_SQL}) li, unnest($6::text[]) p WHERE starts_with(COALESCE(li->>'title',''), p))
+         AND ${productsLib.callableSql('o')}`,
       [r.start, r.end, cfg.CALL_DISPOSITIONS, teamList(team), productsLib.MIN_PRICE, productPrefixes(productKey)]);
     if (cohortWaAddr) { try { return await run(true); } catch (e) { if (!/wa_events/.test(String(e && e.message))) throw e; cohortWaAddr = false; } }      // an older database without the WhatsApp tables
     return run(false);
