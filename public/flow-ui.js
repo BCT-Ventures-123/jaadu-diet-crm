@@ -52,7 +52,7 @@
     return true;
   }
 
-  var WHY = { two_calls_done: 'Two calls done', older_order: 'From an earlier day', after_close: 'Day sweep (6:30 PM)' };
+  var WHY = { two_calls_done: 'Two calls done', older_order: 'From an earlier day', after_close: 'Day sweep (closing time)' };
   function phone(d) { return '<a href="tel:' + esc(d.customer_phone) + '"' + (window.CC_DIALER ? ' data-call="' + esc(d.id) + '"' : '') + ' data-flow-order="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a>'; }
   function common(d) {
     return '<td>' + esc(fmt(d.order_at || d.created_at)) + '</td><td><div class="order-id">' + esc(d.order_name || '') + '</div><div class="sub-text">' + esc(d.payment_method || '') + '</div></td>' +

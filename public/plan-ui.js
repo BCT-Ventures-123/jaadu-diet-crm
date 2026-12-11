@@ -118,7 +118,8 @@
         '<button class="cp-btn main" id="cp-start">Start no-answer calls now (2 hours)</button><button class="cp-btn" id="cp-stop">Stop starting now</button></div><div class="cp-msg" id="cp-hmsg"></div>';
       if (v.groups.length) h += '<table class="cp-tbl"><tr><th>Where the lead stands</th><th>Never called</th><th>People tried, no answer</th><th>Total</th></tr>' + v.groups.map(function (g) { return '<tr><td>' + esc(GN[g.group] || g.group) + '</td><td>' + num(g.never) + '</td><td>' + num(g.dnp) + '</td><td><b>' + num(g.total) + '</b></td></tr>'; }).join('') + '</table>';
       var bl = Object.keys(v.blocked || {}); if (bl.length) h += '<div class="cp-sub" style="margin-top:8px">Left to people: ' + bl.map(function (k) { return num(v.blocked[k]) + ' ' + esc((WHY[k] || k).toLowerCase()); }).join(' · ') + '.</div>';
-      box.innerHTML = h + (v.is_admin ? '<div id="cp-ivrtools"></div>' : '');
+      box.innerHTML = h + '<div id="cp-ivrvalue"></div>' + (v.is_admin ? '<div id="cp-ivrtools"></div>' : '');
+      loadIvrValue();
       if (v.is_admin) loadIvrTools();
       var hb = $('cp-hold'); if (hb) hb.onclick = function () {
         var n = parseInt($('cp-h-n').value, 10) || 0, hrs = parseInt($('cp-h-h').value, 10) || 48, m = $('cp-hmsg');
@@ -159,6 +160,22 @@
           .then(function () { loadIvr(); }).catch(function (e) { $('cp-pmsg').textContent = e.message; pb.disabled = false; });
       };
     }).catch(function (e) { box.innerHTML = '<div class="cp-err">' + esc(e.message) + '</div>'; });
+  }
+
+  // IVR value (lib/ivrValue.js): what each kind of IVR call costs per confirmation, and which kinds switched themselves off.
+  function loadIvrValue() {
+    var el = $('cp-ivrvalue'); if (!el) return;
+    fetch('/api/cc/ivr/value').then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not load the IVR value'); return j; }); }).then(function (v) {
+      var st = v.settings || {}, rs = function (n) { return n == null ? '—' : '₹' + Number(n).toLocaleString('en-IN'); };
+      var ST = { on: 'On', off: '<b style="color:var(--ds-danger)">Off (too costly)</b>', learning: 'Learning', always_on: 'Always on' };
+      var h = '<h3>IVR value</h3><div class="cp-sub">Each kind of IVR call, over its last ' + num(st.last_calls) + ' calls. ' +
+        (st.judging ? 'A kind that costs more than ' + rs(st.max_cost_per_confirm) + ' per confirmation switches itself off, and gets ' + num(st.retest_calls) + ' re-test calls a week. The backup call is never switched off.'
+          : 'Set IVR_COST_PER_CALL in Railway to switch costly kinds off automatically; until then nothing is switched off.') + '</div>';
+      h += v.slots.length ? '<table class="cp-tbl"><tr><th>Kind of call</th><th>Calls</th><th>Confirmed (key 1)</th><th>Confirmed %</th><th>Spent</th><th>Per confirmation</th><th>Status</th></tr>' + v.slots.map(function (x) {
+        return '<tr><td>' + esc(x.label) + '</td><td>' + num(x.calls) + '</td><td>' + num(x.confirmed) + '</td><td>' + x.confirm_pct + '%</td><td>' + (st.cost_per_call ? rs(x.spent) : '—') + '</td><td>' + (st.cost_per_call ? rs(x.cost_per_confirm) : '—') + '</td><td>' + (ST[x.status] || esc(x.status)) + (x.status === 'off' ? ' · ' + num(x.retest_left) + ' re-test left this week' : '') + '</td></tr>';
+      }).join('') + '</table>' : '<div class="cp-sub">No IVR calls yet.</div>';
+      el.innerHTML = h;
+    }).catch(function (e) { el.innerHTML = '<div class="cp-err">' + esc(e.message) + '</div>'; });
   }
 
   // IVR test calls: only to the owner's own numbers set in Railway (IVR_TEST_NUMBERS). Never touches a real order.

@@ -590,7 +590,8 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
   function qClass(d, index) { var p = d.priority; return (p && !p.ready ? ' q-dim' : '') + (index === 0 && p && p.ready ? ' q-first' : ''); }
   function qBind(el, redraw) { if (el.__qb) return; el.__qb = 1; el.addEventListener('click', function (e) { var b = e.target.closest('[data-q]'); if (!b) return; Q.filter = b.getAttribute('data-q'); redraw(); }); }
   // ---- Autopilot: tell the server this person is working (every minute while the page is open), and show the 2 PM target and connectivity.
-  function apBeat() { try { if (document.visibilityState === 'visible') fetch('/api/cc/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function () {}); } catch (e) {} }
+  // Sent while the page is open, even behind another tab (owner 2026-12-11: duty = logged in to the CRM; an agent on a call in the dialer window is still on duty).
+  function apBeat() { try { fetch('/api/cc/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function () {}); } catch (e) {} }
   function apBanner() {
     fetch('/api/cc/autopilot/status').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (!d) return;
