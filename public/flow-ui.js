@@ -84,7 +84,7 @@
         '<td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
     }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Backlog is clear</div></div></td></tr>';
     tick();
-    // the last hour: work only the backlog (switch once, the agent can still go back)
+    // the last 30 minutes: work only the backlog (switch once, the agent can still go back)
     if (STATE.banner && STATE.banner.mode === 'backlog_only' && !MANUAL && !AUTOSWITCHED) { AUTOSWITCHED = true; $('flowTabBack').click(); MANUAL = false; }
   }
 

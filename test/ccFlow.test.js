@@ -7,6 +7,8 @@ const at = (iso) => new Date(iso + '+05:30');
 test('settings: defaults, off switch, overrides', () => {
   assert.equal(s.on, true);
   assert.equal(s.openMin, 8 * 60 + 57); assert.equal(s.closeMin, 18 * 60 + 30);
+  assert.equal(s.backlogOnlyFromMin, 18 * 60);                                                   // the last 30 minutes, not the last hour
+  assert.equal(f.settings({ CC_FLOW_BACKLOG_FROM: '17:30' }).backlogOnlyFromMin, 17 * 60 + 30);   // still overridable
   assert.equal(f.settings({ CC_FLOW: 'off' }).on, false);
   assert.equal(f.settings({ CC_FLOW_TO: '2026-12-20' }).flowTo.toISOString(), at('2026-12-21T00:00:00').toISOString());
   assert.equal(f.settings({ CC_FLOW_OPEN: '09:15' }).openMin, 9 * 60 + 15);
@@ -69,9 +71,12 @@ test('place: live steps, backlog reasons, callbacks, old orders', () => {
   assert.equal(f.place(o('2026-12-09T09:00:00', 0), at('2026-12-09T09:01:00'), f.settings({ CC_FLOW: 'off' })).where, 'fresh');
 });
 
-test('banner: last hour is backlog only, closed after 18:30 and before opening', () => {
+test('banner: the last 30 minutes are backlog only, closed after 18:30 and before opening', () => {
   assert.equal(f.bannerFor(at('2026-12-09T12:00:00'), s), null);
-  assert.equal(f.bannerFor(at('2026-12-09T17:30:00'), s).mode, 'backlog_only');
+  // owner 2026-12-11: fresh leads are called until 6, so 17:30 and 17:59 are still ordinary working time
+  assert.equal(f.bannerFor(at('2026-12-09T17:30:00'), s), null);
+  assert.equal(f.bannerFor(at('2026-12-09T17:59:00'), s), null);
+  assert.equal(f.bannerFor(at('2026-12-09T18:00:00'), s).mode, 'backlog_only');
   assert.equal(f.bannerFor(at('2026-12-09T18:29:00'), s).mode, 'backlog_only');
   assert.equal(f.bannerFor(at('2026-12-09T18:30:00'), s).mode, 'closed');
   assert.equal(f.bannerFor(at('2026-12-09T08:00:00'), s).mode, 'closed');
