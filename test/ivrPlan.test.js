@@ -8,18 +8,19 @@ const now = at('19:00');
 const lead = (id, extra = {}) => ({ id, team: 'CC', placed_at: at('14:00'), callback_at: null, attempts: 0, dnp_attempts: 0, dnp_days: 0, today_attempts: 0, spoke: false, last_call_at: null, ...extra });
 const ago = (days, hhmm = '12:00') => new Date(new Date('2026-11-19T' + hhmm + ':00+05:30').getTime() - days * 86400e3);
 
-test('the IVR fixed windows are 7 to 9 AM and 6 to 10 PM, and the status says when it opens next', () => {
-  assert.equal(ivr.windowStatus(at('06:59'), s).open, false);
-  assert.equal(ivr.windowStatus(at('07:00'), s).open, true); assert.equal(ivr.windowStatus(at('08:59'), s).open, true);        // new orders placed overnight are called as the morning window opens
+test('the IVR fixed window is 6:30 to 9 PM only (no morning window, owner 2026-12-11), and the status says when it opens next', () => {
+  assert.equal(ivr.windowStatus(at('07:00'), s).open, false); assert.equal(ivr.windowStatus(at('08:59'), s).open, false);      // no morning IVR
   assert.equal(ivr.windowStatus(at('09:00'), s).open, false);                                                                  // from 9 AM Aman and the call centre own the day
   const noon = ivr.windowStatus(at('12:00'), s);
-  assert.equal(noon.open, false); assert.equal(noon.nextStartHour, 18); assert.equal(noon.tomorrow, false);
-  assert.equal(ivr.windowStatus(at('17:59'), s).open, false); assert.equal(ivr.windowStatus(at('18:00'), s).open, true);
-  assert.equal(ivr.windowStatus(at('21:59'), s).open, true); assert.equal(ivr.windowStatus(at('22:00'), s).open, false);
+  assert.equal(noon.open, false); assert.equal(noon.nextStartHour, 18.5); assert.equal(noon.tomorrow, false);
+  assert.equal(ivr.windowStatus(at('18:29'), s).open, false); assert.equal(ivr.windowStatus(at('18:30'), s).open, true);
+  assert.equal(ivr.windowStatus(at('20:59'), s).open, true); assert.equal(ivr.windowStatus(at('21:00'), s).open, false);
   const late = ivr.windowStatus(at('22:30'), s);
-  assert.equal(late.open, false); assert.equal(late.nextStartHour, 7); assert.equal(late.tomorrow, true);
-  assert.equal(ivr.windowStatus(at('19:00'), s).hoursLeft, 3);
-  assert.equal(s.windows.length, 2);
+  assert.equal(late.open, false); assert.equal(late.nextStartHour, 18.5); assert.equal(late.tomorrow, true);
+  assert.equal(ivr.windowStatus(at('19:00'), s).hoursLeft, 2);
+  assert.deepEqual(ivr.settings({ IVR_EVENING_START: '18:45', IVR_EVENING_END: '21' }).windows, [{ start: 18.75, end: 21 }]);   // hours and minutes are read
+  assert.equal(ivr.settings({ IVR_MORNING_START: '7', IVR_MORNING_END: '9' }).windows.length, 2);                              // a morning window can still be set in Railway
+  assert.equal(s.windows.length, 1);                                                                                         // only the evening window by default
 });
 
 test('a window can be changed in Railway, and a window that ends before it starts is off', () => {

@@ -136,9 +136,12 @@ test('reports: empty list is all zeros', () => {
 
 // ---- WhatsApp message 2 of the fast flow (lib/waBridge.js)
 const wa = require('../lib/waBridge');
-test('WhatsApp: flow orders get message 2 at +5 minutes, even after a person spoke or at night; normal orders keep the 4-hour rule', () => {
+test('WhatsApp: flow orders get message 2 at +5 minutes unless call 1 connected; normal orders keep the 4-hour rule', () => {
   const ws = wa.settings({ WA_MODE: 'on', WA_GO_LIVE: '2026-12-01T00:00:00+05:30' });
-  const base = { created_at: at('2026-12-09T09:00:00'), phone: '9876543210', last_step: 0, last_status: 'sent', last_sent_at: at('2026-12-09T09:00:30'), person_spoke_at: at('2026-12-09T09:04:00') };
+  const base = { created_at: at('2026-12-09T09:00:00'), phone: '9876543210', last_step: 0, last_status: 'sent', last_sent_at: at('2026-12-09T09:00:30'), person_spoke_at: null };
+  // call 1 connected at 9:04 (owner 2026-12-11): the customer was reached, message 2 is not sent at 9:05; the normal rules take over
+  const reached = wa.decide({ ...base, flow_cc: true, person_spoke_at: at('2026-12-09T09:04:00') }, at('2026-12-09T09:05:00'), ws);
+  assert.equal(reached.action, 'wait'); assert.notEqual(reached.reason, 'flow_second_message');
   const flow = { ...base, flow_cc: true };
   const d4 = wa.decide(flow, at('2026-12-09T09:04:30'), ws);
   assert.equal(d4.action, 'wait'); assert.equal(d4.reason, 'flow_wait'); assert.equal(d4.not_before.toISOString(), at('2026-12-09T09:05:00').toISOString());

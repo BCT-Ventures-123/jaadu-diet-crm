@@ -486,7 +486,7 @@ test('cover day: when nobody from Aman or the call centre is working, the IVR ca
 });
 
 test('task 1: an order placed overnight is called as the 7 AM window opens; at 10 AM, with callers working, new orders wait for the callers; at 7 PM the evening window calls them', async () => {
-  const cEnv = { ...liveEnv, IVR_SMART: 'off' };
+  const cEnv = { ...liveEnv, IVR_SMART: 'off', IVR_MORNING_START: '7', IVR_MORNING_END: '9', IVR_EVENING_START: '18', IVR_EVENING_END: '22' };   // the windows set explicitly (the defaults changed 2026-12-11)
   const overnight = { ...lead('m-01'), placed_at: new Date('2026-11-23T01:30:00+05:30') };   // placed overnight, still 'fresh' (under 18 hours) at 7 PM
   const mk = () => dialerDb([overnight], [order('m-01', { customer_phone: '9000000051' })]);
   const a = mk(), sa = [];
@@ -497,4 +497,25 @@ test('task 1: an order placed overnight is called as the 7 AM window opens; at 1
   assert.equal((await ivrDb.tick(c.db, { now: new Date('2026-11-23T19:00:00+05:30'), env: cEnv, http: okHttp(sc) })).placed, 1);         // 7 PM: the evening window is open
   const d = mk(), sd = [];
   assert.equal((await ivrDb.tick(d.db, { now: new Date('2026-11-23T22:30:00+05:30'), env: cEnv, http: okHttp(sd) })).skipped, 'window_closed'); assert.equal(sd.length, 0);   // after 10 PM nothing goes out
+});
+test('backup (owner 2026-12-11): in the day, a new order of a logged-in team that nobody pressed Call on for 6 minutes gets one IVR call; the hold lasts only while it rings', async () => {
+  const now = new Date('2026-12-14T11:10:00+05:30'), cEnv = { ...liveEnv, IVR_SMART: 'off', IVR_WA_WAIT_MINUTES: '15' };
+  const k = { ...lead('k-01'), placed_at: new Date('2026-12-14T11:03:00+05:30') };
+  const mk = (loggedIn) => {
+    const base = dialerDb([k], [order('k-01')]);
+    const db = async (sql, p) => {
+      if (/JOIN agent_presence p ON p.agent_id/.test(sql)) return loggedIn ? [{ team: 'cc', last_seen_at: new Date(now.getTime() - 60000), logged_out_at: null }] : [];
+      if (/FROM orders_master o/.test(sql) && /cc_flow_dials/.test(sql)) return [{ id: 'k-01', assigned_to: 'CC', risk_score: 0, order_at: k.placed_at, flow_attempts: 0, flow_first_dial_at: null, callback_at: null }];
+      if (/SELECT kind, placed_at, result FROM ivr_calls/.test(sql)) return [];
+      return base.db(sql, p);
+    };
+    return { db, rec: base.rec };
+  };
+  const a = mk(true), sent = [];
+  const r = await ivrDb.tick(a.db, { now, env: cEnv, http: okHttp(sent) });
+  assert.equal(r.placed, 1); assert.equal(r.backup, 1); assert.equal(a.rec.inserted[0][5], 'backup');
+  assert.deepEqual(a.rec.locks, ['k-01']);
+  const b = mk(false), sb = [];
+  const r2 = await ivrDb.tick(b.db, { now, env: cEnv, http: okHttp(sb) });
+  assert.equal(sb.length, 0); assert.equal(r2.placed || 0, 0);                                     // nobody logged in: no backup call (the cover rules decide)
 });

@@ -34,7 +34,7 @@ test('on: no WhatsApp message yet, the wait counts from the order time; an old o
 });
 
 test('the evening rule: an order at 9:45 PM is messaged at once and its call time falls after the 10 PM window end, so it waits for 7 AM; an order at 9:30 PM is called at 9:45 PM', () => {
-  const s = S({ IVR_WA_WAIT_MINUTES: '15' });
+  const s = S({ IVR_WA_WAIT_MINUTES: '15', IVR_MORNING_START: '7', IVR_MORNING_END: '9', IVR_EVENING_START: '18', IVR_EVENING_END: '22' });   // the windows set explicitly (the defaults changed 2026-12-11)
   const late = lead({ placed_at: '2026-11-27T16:15:00Z', wa_first_at: '2026-11-27T16:16:00Z' });          // placed 9:45 PM India, message 9:46 PM
   assert.equal(ivr.blockedReason(late, T('2026-11-27T16:30:00Z'), s, null), 'waiting_for_whatsapp');    // 10:00 PM, 14 minutes after the message
   assert.equal(ivr.windowStatus(T('2026-11-27T16:31:00Z'), s).open, false);                              // 10:01 PM: the window is closed, so no call tonight
