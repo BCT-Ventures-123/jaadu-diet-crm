@@ -357,6 +357,18 @@ async function teamLeaveToday() {
 async function routeOrder(shopifyOrderId) {
   const apLib = require('./lib/autopilot');
   const s = apLib.settings();
+  // Duty from the CRM login (lib/duty.js, owner 2026-12-11): while the fast flow runs, a new order goes to the team that is logged in
+  // (the call centre first Sunday to Friday, Aman first on Saturday); with nobody logged in, to the team that works the next morning.
+  { const fl = require('./lib/ccFlow'), du = require('./lib/duty'), ds = du.settings();
+    if (ds.on && fl.active(new Date(), fl.settings())) {
+      try {
+        const tl = require('./lib/teamLeave'), now = new Date(), off = await teamLeaveToday();
+        let offTomorrow = 'none';
+        try { const k = du.nextKey(du.dayKey(now)); offTomorrow = tl.resolve(k, await tl.getOverride(db, k)).off; } catch (e) { /* nobody marked off */ }
+        const r = du.route(now, await du.dutyNow(db, now), off, offTomorrow);
+        return { assigned_to: r.assigned_to, route_percent: ((shopifyOrderId % 10000) % 100) + 1, leave: off === 'cc' || off === 'aman' ? off : undefined, reason: r.reason };
+      } catch (err) { console.error('[Route] duty check failed, using the older routing:', err.message); }
+    } }
   { const off = await teamLeaveToday(), tl = require('./lib/teamLeave'), to = tl.receiver(off);
     if (to) return { assigned_to: to, route_percent: ((shopifyOrderId % 10000) % 100) + 1, leave: off, reason: tl.label(off) }; }
   // Call-centre fast flow (lib/ccFlow.js, owner 2026-12-08): after 18:30 and before 08:57 India time, and all of Saturday, go to Aman; Sunday daytime and call-centre hours go to the call centre. Only while the flow is switched on and inside its dates.

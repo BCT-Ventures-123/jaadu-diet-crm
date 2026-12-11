@@ -140,7 +140,9 @@ module.exports = function mountCcRoutes(app, deps) {
     } catch (err) { sendError(res, err); }
   });
 
-  app.post('/api/auth/logout', (req, res) => {
+  app.post('/api/auth/logout', async (req, res) => {
+    // Log out ends this person's duty at once (lib/duty.js): new orders stop coming to them and the IVR backup covers their team.
+    try { const a = secret() ? await loadAgent(req) : null; if (a) await require('./lib/duty').markLoggedOut(db, a.id); } catch (e) { console.error('[Duty] could not record the log out:', e.message); }
     res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
     res.json({ success: true });
   });
@@ -276,7 +278,8 @@ module.exports = function mountCcRoutes(app, deps) {
   }
   app.get('/api/cc/flow/lists', async (req, res) => {
     try {
-      const out = await flowDb.lists(db, new Date());
+      const team = req.agent.role === 'agent' ? 'cc' : req.agent.role === 'aman' ? 'aman' : null;     // Call now shows the viewer's own new orders
+      const out = await flowDb.lists(db, new Date(), process.env, team);
       res.json({ ...out, live: await shapeFlowRows(out.live), backlog: await shapeFlowRows(out.backlog) });
     } catch (err) { sendError(res, err); }
   });
@@ -2043,6 +2046,15 @@ module.exports = function mountCcRoutes(app, deps) {
       const { plan, openLeads, usedToday, dailyCap, cover } = await ivrDb.plan(db);
       const stats = await ivrDb.todayStats(db);
       res.json({ ...plan, cover: !!cover, daily_cap: dailyCap, used_today: usedToday, stats, last_tick: await ivrDb.lastTick(db), held: await ivrDb.heldCount(db), force_until: await ivrDb.forceUntil(db), mode_raw: process.env.IVR_MODE == null ? '(not set)' : String(process.env.IVR_MODE), all_ids: undefined, all_kind: undefined, ids: undefined, groupById: undefined, open_leads: openLeads, is_admin: req.agent.role === 'admin' });
+    } catch (err) { sendError(res, err); }
+  });
+  // IVR value (lib/ivrValue.js, owner 2026-12-11): calls, money spent and confirmations per kind of IVR call, and which kinds switched themselves off.
+  app.get('/api/cc/ivr/value', async (req, res) => {
+    try {
+      if (!['admin', 'aman'].includes(req.agent.role)) throw new HttpError(403, 'Not allowed for your account');
+      const ivrDb = require('./lib/ivrDb'); await ivrDb.ensureTables(db);
+      const v = await require('./lib/ivrValue').load(db, new Date());
+      res.json({ slots: v.slots, settings: v.settings });
     } catch (err) { sendError(res, err); }
   });
   // ----- IVR stage 2: set-up check, test calls to the owner's own numbers, recent calls, and the address the IVR flow calls when a key is pressed -----
