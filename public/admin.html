@@ -94,6 +94,7 @@
   <div class="filters">
     <div><label>From</label><input type="date" id="fl-from"></div>
     <div><label>To</label><input type="date" id="fl-to"></div>
+    <div><label>Routed to</label><select id="fl-owner" onchange="loadFlow()"><option value="all">All COD orders</option><option value="cc">Call centre</option><option value="aman">Aman</option><option value="unassigned">Unassigned</option></select></div>
     <button class="btn" onclick="loadFlow()">Apply</button>
     <button class="btn alt" onclick="flowCsv(3)">Download CSV</button>
   </div>
@@ -528,6 +529,7 @@ function downloadReport() {
 var FLOW = null, flowLoaded = false;
 var FL_BY = { whatsapp: 'WhatsApp', call_centre: 'Call centre', aman: 'Aman', ivr: 'IVR', other: 'Other' };
 var FL_CALLED = { within_3_min: 'Within 3 min', within_5_min: '3 to 5 min', later: 'Later than 5 min', not_called: 'Not called' };
+var FL_OWNER = { cc: 'Call centre', aman: 'Aman', unassigned: 'Unassigned', all: 'All COD orders' };
 function flHm(s) { return s ? new Date(s).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '—'; }
 function flDur(s) { if (s === null || s === undefined) return '—'; return Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
 // Flow days are India dates. The API sends an instant, and midnight in India is 18:30 UTC the day
@@ -537,8 +539,15 @@ async function loadFlow() {
   if (!$('fl-from').value) { $('fl-from').value = today(); $('fl-to').value = today(); }
   $('fl-note').innerHTML = '<span class="spin"></span> Loading…';
   try {
-    var d = await api('/api/admin/flow/report?from=' + $('fl-from').value + '&to=' + $('fl-to').value); FLOW = d;
-    $('fl-note').textContent = 'Flow days ' + flDay(d.flow_from) + ' to ' + flDay(d.flow_to) + (d.active ? ' (running)' : ' (not running now)') + '. Real COD tea orders given to the call centre; no test orders. "Called" counts from the moment the agent pressed Call (or the 9ance record); until a dial is recorded, the time the result was saved is used.';
+    var d = await api('/api/admin/flow/report?from=' + $('fl-from').value + '&to=' + $('fl-to').value + '&owner=' + encodeURIComponent($('fl-owner').value)); FLOW = d;
+    var oc = d.owner_counts || {};
+    var split = 'All ' + (oc.all || 0) + ': call centre ' + (oc.cc || 0) + ', Aman ' + (oc.aman || 0) + (oc.unassigned ? ', unassigned ' + oc.unassigned : '') + '.';
+    // Aman's orders are here to be counted and for their outcome. The 1 / 3 / 5 / 10 minute promises are the
+    // call centre's flow, so those columns are blank on his rows - say so, or the speed tiles read as a failure.
+    var caveat = d.owner === 'cc' ? '' : ' Aman has no 1 / 3 / 5 / 10 minute timeline, so the speed steps are blank on his orders and are not counted as missed; read the speed tiles with the filter on Call centre.';
+    $('fl-note').textContent = 'Flow days ' + flDay(d.flow_from) + ' to ' + flDay(d.flow_to) + (d.active ? ' (running)' : ' (not running now)')
+      + '. Showing: ' + (FL_OWNER[d.owner] || d.owner) + '. ' + split + ' Real COD tea orders; no test orders.'
+      + ' "Called" counts from the moment the agent pressed Call (or the 9ance record); until a dial is recorded, the time the result was saved is used.' + caveat;
     function card(v, l) { return '<div class="card"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
     var a = d.report1.totals, b = d.report2.totals;
     var c3 = d.report3.totals;
@@ -568,6 +577,7 @@ async function loadFlow() {
     var TAP = function (v) { return !v ? '—' : v === 'None' ? '<span style="color:var(--muted)">None</span>' : '<b>' + esc(v) + '</b>'; };
     table('fl-t3', [
       ['Order', function (r) { return r.order_name; }],
+      ['Routed to', function (r) { return FL_OWNER[r.owner] || r.owner || '-'; }, 0, 1],
       ['Order date', function (r) { return flDay(r.order_at); }],
       ['Order time', function (r) { return flHm(r.order_at); }],
       ['WA 1 sent', function (r) { return flHm(r.wa1_at); }],
@@ -603,7 +613,7 @@ function flowCsv(n) {
   var keys = Object.keys(rows[0]).filter(function (k) { return k !== 'id'; });
   var q = function (v) { v = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   var csv = keys.join(',') + '\n' + rows.map(function (r) { return keys.map(function (k) { return q(r[k]); }).join(','); }).join('\n');
-  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = (n === 3 ? 'fast-flow-timeline_' : 'fast-flow-report' + n + '_') + FLOW.from + '_' + FLOW.to + '.csv'; a.click();
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = (n === 3 ? 'fast-flow-timeline_' : 'fast-flow-report' + n + '_') + (FLOW.owner && FLOW.owner !== 'all' ? FLOW.owner + '_' : '') + FLOW.from + '_' + FLOW.to + '.csv'; a.click();
 }
 // ---- boot ----------------------------------------------------------------
 document.querySelectorAll('.tab').forEach(function (t) {

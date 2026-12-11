@@ -288,11 +288,19 @@ module.exports = function mountCcRoutes(app, deps) {
     } catch (err) { sendError(res, err); }
   });
   // Admin: the two flow reports. ?from=YYYY-MM-DD&to=YYYY-MM-DD (India dates; default today).
+  // ?owner=cc|aman|unassigned narrows the WHOLE report, percentages included, to the orders routed that way;
+  // anything else (or nothing) means all of them. Filtering here rather than in the page keeps one definition
+  // of every percentage: the denominator is always the orders actually being looked at.
+  const FLOW_OWNERS = ['cc', 'aman', 'unassigned'];
   app.get('/api/admin/flow/report', async (req, res) => {
     try {
       const r = parseRange(req.query), { rows, s } = await flowDb.reportRows(db, r), now = new Date();
-      const rep = flowLib.buildReports(rows, s, now);
-      res.json({ from: r.from, to: r.to, flow_from: s.flowFrom, flow_to: new Date(s.flowTo.getTime() - 864e5), active: flowLib.active(now, s), generated_at: now.toISOString(), ...rep });
+      const asked = String(req.query.owner || '').trim().toLowerCase();
+      const owner = FLOW_OWNERS.includes(asked) ? asked : 'all';
+      const counts = { all: rows.length, cc: 0, aman: 0, unassigned: 0 };
+      rows.forEach(x => { counts[x.owner] = (counts[x.owner] || 0) + 1; });
+      const rep = flowLib.buildReports(owner === 'all' ? rows : rows.filter(x => x.owner === owner), s, now);
+      res.json({ from: r.from, to: r.to, flow_from: s.flowFrom, flow_to: new Date(s.flowTo.getTime() - 864e5), active: flowLib.active(now, s), generated_at: now.toISOString(), owner, owner_counts: counts, ...rep });
     } catch (err) { sendError(res, err); }
   });
   // ---------------------------------------------------------------- LOCKS

@@ -274,3 +274,82 @@ test('timeline: message 2 is judged at six minutes, the five it waits for plus t
   assert.equal(tl({ ...base, wa_sent: [{ step: 0, at: at('2026-12-09T10:01:00'), send_id: 'a' }] }).wa1_within_1_min, true);
   assert.equal(tl({ ...base, wa_sent: [{ step: 0, at: at('2026-12-09T10:01:01'), send_id: 'a' }] }).wa1_within_1_min, false);
 });
+// ------------------------------------------------------------------ the report covers every COD order
+// Owner 2026-12-11: the fast flow used to count only the call centre's orders, so Aman's were invisible
+// and "98.8% confirmed" was a call-centre figure, not a business one. Now every COD order is in and each
+// row says who it was routed to, so the page can filter and the CSV can be split afterwards.
+const flowDb = require('../lib/ccFlowDb');
+const fs = require('node:fs');
+const path = require('node:path');
+const src = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+
+test('owner: CC and InHouse map to the two callers, anything else is unassigned', () => {
+  assert.equal(flowDb.ownerOf('CC'), 'cc');
+  assert.equal(flowDb.ownerOf('cc'), 'cc');
+  assert.equal(flowDb.ownerOf(' CC '), 'cc');
+  assert.equal(flowDb.ownerOf('InHouse'), 'aman');
+  assert.equal(flowDb.ownerOf('inhouse'), 'aman');
+  // never silently dropped: an order with no routing still has to be counted somewhere
+  assert.equal(flowDb.ownerOf('unassigned'), 'unassigned');
+  assert.equal(flowDb.ownerOf(null), 'unassigned');
+  assert.equal(flowDb.ownerOf(undefined), 'unassigned');
+  assert.equal(flowDb.ownerOf(''), 'unassigned');
+  assert.equal(flowDb.ownerOf('Something else'), 'unassigned');
+});
+
+test('report rows: every one of the three reports carries the owner', () => {
+  const orders = [
+    { id: 'a', order_name: '#1', owner: 'cc', order_at: at('2026-12-09T10:00:00'), amount: 549, status: 'confirmed', calls: [], dials: [], wa_sent: [], wa_taps: [], decided_at: at('2026-12-09T10:04:00'), decided_by: 'call_centre' },
+    { id: 'b', order_name: '#2', owner: 'aman', order_at: at('2026-12-09T20:00:00'), amount: 549, status: 'confirmed', calls: [], dials: [], wa_sent: [], wa_taps: [], decided_at: at('2026-12-09T20:30:00'), decided_by: 'aman' },
+  ];
+  const rep = f.buildReports(orders, s, at('2026-12-09T23:00:00'));
+  assert.deepEqual(rep.report1.rows.map(r => r.owner), ['cc', 'aman']);
+  assert.deepEqual(rep.report2.rows.map(r => r.owner), ['cc', 'aman']);
+  assert.deepEqual(rep.report3.rows.map(r => r.owner), ['cc', 'aman']);
+  // an order that reached the report with no owner is still shown, not left blank
+  const noOwner = f.buildReports([{ ...orders[0], owner: undefined }], s, at('2026-12-09T23:00:00'));
+  assert.equal(noOwner.report3.rows[0].owner, 'unassigned');
+});
+
+test('report totals: by_owner splits the set and adds back up to it', () => {
+  const mk = (id, owner) => ({ id, order_name: '#' + id, owner, order_at: at('2026-12-09T10:00:00'), amount: 549, status: 'pending', calls: [], dials: [], wa_sent: [], wa_taps: [], decided_at: null, decided_by: null });
+  const rep = f.buildReports([mk('a', 'cc'), mk('b', 'cc'), mk('c', 'aman'), mk('d', 'unassigned')], s, at('2026-12-09T23:00:00'));
+  const bo = rep.report3.totals.by_owner;
+  assert.deepEqual(bo, { cc: 2, aman: 1, unassigned: 1 });
+  assert.equal(bo.cc + bo.aman + bo.unassigned, rep.report3.totals.orders);
+});
+
+test("report totals: Aman's blank steps are not counted as missed calls", () => {
+  // No dials, no WhatsApp, settled by Aman half an hour later. The call-centre promises were never
+  // owed on this order, so they must not pull call1_within_3_min's denominator or read as a failure.
+  const aman = { id: 'a', order_name: '#1', owner: 'aman', order_at: at('2026-12-09T20:00:00'), amount: 549, status: 'confirmed',
+    calls: [], dials: [], wa_sent: [], wa_taps: [], decided_at: at('2026-12-09T20:30:00'), decided_by: 'aman' };
+  const t3 = f.buildReports([aman], s, at('2026-12-09T23:00:00')).report3.totals;
+  assert.equal(t3.orders, 1);
+  assert.equal(t3.confirmed, 1);
+  assert.equal(t3.confirmed_by_aman, 1);
+  assert.equal(t3.call1_within_3_min, 0);
+  assert.equal(t3.wa1_sent, 0);
+});
+
+// Drift guards: the whole point of the change is that these two things stay true.
+test('guard: the report cohort no longer filters on assigned_to', () => {
+  const db = src('lib/ccFlowDb.js');
+  const report = db.slice(db.indexOf('async function reportRows'));
+  assert.ok(!/assigned_to\s*=\s*'CC'/.test(report), "reportRows must not narrow to the call centre: Aman's orders belong in the report too");
+  assert.ok(/o\.assigned_to/.test(report), 'reportRows must select assigned_to so every row knows its owner');
+  assert.ok(/owner: ownerOf\(o\.assigned_to\)/.test(report), 'every report row carries its owner');
+  // the rules that must NOT have been loosened along with it
+  assert.ok(/UPPER\(COALESCE\(o\.payment_method,''\)\) = 'COD'/.test(report), 'still COD only');
+  assert.ok(/converted_to_prepaid/.test(report), 'still excludes orders converted to prepaid');
+  assert.ok(/productsLib\.callableSql\('o'\)/.test(report), 'still excludes the Rs 30 tea');
+});
+
+test('guard: the report route filters by owner server-side, so percentages share one denominator', () => {
+  const routes = src('cc_routes.js');
+  const r = routes.slice(routes.indexOf("app.get('/api/admin/flow/report'"), routes.indexOf("app.get('/api/admin/flow/report'") + 1600);
+  assert.ok(/req\.query\.owner/.test(r), 'the route reads ?owner=');
+  assert.ok(/FLOW_OWNERS\.includes\(asked\)/.test(r), 'only the known owners are accepted; anything else means all');
+  assert.ok(/rows\.filter\(x => x\.owner === owner\)/.test(r), 'the filter is applied before the totals are built');
+  assert.ok(/owner_counts: counts/.test(r), 'the page is told how the full set splits');
+});
