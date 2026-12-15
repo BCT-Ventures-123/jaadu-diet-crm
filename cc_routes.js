@@ -1662,10 +1662,11 @@ module.exports = function mountCcRoutes(app, deps) {
       if (req.agent.role !== 'admin') throw new HttpError(403, 'Only the admin can download the address data');
       const at = require('./lib/addressTraining');
       await require('./lib/shipTrackDb').ensureTables(db);
-      const rows = await at.load(db, { includeOpen: String(req.query.open || '') === '1' });
+      const payment = ['cod', 'prepaid', 'all'].includes(String(req.query.payment || '')) ? String(req.query.payment) : 'cod';       // ?payment=prepaid | all (default cod)
+      const rows = await at.load(db, { includeOpen: String(req.query.open || '') === '1', payment });
       if (String(req.query.summary || '') === '1') return res.json(at.summary(rows));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="address_training_${istToday()}.csv"`);
+      res.setHeader('Content-Disposition', `attachment; filename="address_training_${payment}_${istToday()}.csv"`);
       res.send(at.toCsv(rows));
     } catch (err) { console.error('[Address] training download error:', err.message); if (!res.headersSent) sendError(res, err); }
   });
