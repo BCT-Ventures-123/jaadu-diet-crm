@@ -381,3 +381,81 @@ test('wa next morning: only in the morning window, never in the afternoon or eve
   assert.equal(wa.decide(sent, T('2026-11-22T13:00:00Z'), S).reason, 'morning_only');                // 6:30 PM
   assert.equal(wa.decide(sent, T('2026-11-23T03:30:00Z'), S).action, 'offer');                       // next day 9 AM: goes
 });
+
+// ---- Message plan v2 (WA_V2): message 2 in the customer's language (A/B), then 30 min, 4 h, 24 h ----
+const V2 = wa.settings({ WA_MODE: 'on', WA_V2: 'on', WA_ENABLED_KEYS: 'confirm' });
+const cc = { ...base, flow_cc: true, shipping_province: 'Rajasthan', id: 'ord-1' };
+const sentV2 = (step, at, extra = {}) => ({ ...cc, last_step: step, last_status: 'sent', last_sent_at: at, ...extra });
+
+test('wa v2: switched off by default, and then nothing about the old flow changes', () => {
+  assert.equal(wa.settings({}).v2.on, false); assert.equal(V2.v2.on, true);
+  assert.equal(wa.settings({ WA_V2: 'garbage' }).v2.on, false);
+  // same order, V2 off: the old rule (4 hours, reminder_1) still applies
+  const old = wa.decide({ ...cc, last_step: 0, last_status: 'sent', last_sent_at: '2026-11-21T04:00:00Z' }, T('2026-11-21T04:06:00Z'), S);
+  assert.equal(old.action, 'wait');
+});
+
+test('wa v2: language by state, and the south always gets English', () => {
+  assert.equal(wa.langForState('Maharashtra'), 'mr'); assert.equal(wa.langForState('West Bengal'), 'bn'); assert.equal(wa.langForState('Tripura'), 'bn');
+  for (const p of ['Telangana', 'Andhra Pradesh', 'Karnataka', 'Kerala', 'Tamil Nadu']) assert.equal(wa.langForState(p), 'en');
+  for (const p of ['Rajasthan', 'Assam', '', null, undefined, 'Atlantis']) assert.equal(wa.langForState(p), 'hi');
+});
+
+test('wa v2: the A/B group is stable per order and splits about half and half', () => {
+  assert.equal(wa.abGroup('x1', 50), wa.abGroup('x1', 50));
+  let regional = 0; for (let i = 0; i < 2000; i++) if (wa.abGroup('order-' + i, 50) === 'regional') regional++;
+  assert.ok(regional > 900 && regional < 1100, 'got ' + regional);
+  assert.equal(wa.abGroup('a', 0), 'english'); assert.equal(wa.abGroup('a', 100), 'regional');
+});
+
+test('wa v2: message 2 goes 5 minutes after message 1, in the right language; the south and the English group get English', () => {
+  const t0 = '2026-11-21T06:30:00Z';
+  assert.equal(wa.decide(sentV2(0, t0), T('2026-11-21T06:34:00Z'), V2).action, 'wait');
+  const keys = new Set();
+  for (let i = 0; i < 40; i++) { const d = wa.decide(sentV2(0, t0, { id: 'o' + i, shipping_province: 'Maharashtra' }), T('2026-11-21T06:35:00Z'), V2); assert.equal(d.action, 'offer'); assert.equal(d.step, 1); keys.add(d.template_key); }
+  assert.deepEqual([...keys].sort(), ['m2_en', 'm2_mr']);
+  for (let i = 0; i < 20; i++) assert.equal(wa.decide(sentV2(0, t0, { id: 's' + i, shipping_province: 'Kerala' }), T('2026-11-21T06:35:00Z'), V2).template_key, 'm2_en');
+  const all100 = wa.settings({ WA_MODE: 'on', WA_V2: 'on', WA_V2_REGIONAL_PCT: '100' });
+  assert.equal(wa.decide(sentV2(0, t0, { shipping_province: 'West Bengal' }), T('2026-11-21T06:35:00Z'), all100).template_key, 'm2_bn');
+  assert.equal(wa.decide(sentV2(0, t0), T('2026-11-21T06:35:00Z'), all100).template_key, 'm2_hi');
+});
+
+test('wa v2: messages 3, 4, 5 wait 30 min, 4 h and 24 h after the previous message, and never at night', () => {
+  assert.equal(wa.decide(sentV2(1, '2026-11-21T06:30:00Z', { last_step: 1 }), T('2026-11-21T06:59:00Z'), V2).action, 'wait');
+  const m3 = wa.decide(sentV2(1, '2026-11-21T06:30:00Z'), T('2026-11-21T07:00:00Z'), V2); assert.equal(m3.step, 2); assert.equal(m3.template_key, 'm3_en');
+  assert.equal(wa.decide(sentV2(2, '2026-11-21T04:00:00Z'), T('2026-11-21T07:59:00Z'), V2).action, 'wait');
+  const m4 = wa.decide(sentV2(2, '2026-11-21T04:00:00Z'), T('2026-11-21T08:00:00Z'), V2); assert.equal(m4.step, 3); assert.equal(m4.template_key, 'm4_en');
+  assert.equal(wa.decide(sentV2(3, '2026-11-21T04:00:00Z'), T('2026-11-22T03:59:00Z'), V2).action, 'wait');
+  const m5 = wa.decide(sentV2(3, '2026-11-21T04:00:00Z'), T('2026-11-22T04:00:00Z'), V2); assert.equal(m5.step, 4); assert.equal(m5.template_key, 'm5_en');
+  const night = wa.decide(sentV2(2, '2026-11-21T10:00:00Z'), T('2026-11-21T16:00:00Z'), V2); assert.equal(night.action, 'wait'); assert.equal(night.reason, 'quiet_hours');   // 21:30 IST
+  assert.equal(wa.decide(sentV2(4, '2026-11-21T04:00:00Z'), T('2026-11-23T04:00:00Z'), V2).reason, 'all_messages_sent');
+});
+
+test('wa v2: if a call already reached the customer, message 2 ("we tried to call") is skipped', () => {
+  const spoke = sentV2(0, '2026-11-21T06:30:00Z', { person_spoke_at: '2026-11-21T06:32:00Z' });
+  const d = wa.decide(spoke, T('2026-11-21T10:40:00Z'), V2);          // 4 h later, still in the day, not within 3 h of the talk
+  assert.equal(d.action, 'offer'); assert.equal(d.step, 2); assert.equal(d.template_key, 'm3_en');
+});
+
+test('wa v2: only orders of the fast flow use the new plan', () => {
+  const d = wa.decide({ ...cc, flow_cc: false, last_step: 0, last_status: 'sent', last_sent_at: '2026-11-21T04:00:00Z' }, T('2026-11-21T04:06:00Z'), V2);
+  assert.equal(d.action, 'wait');                                    // old rule: 4 hours, not 5 minutes
+});
+
+test('wa v2: "today" before 2 PM India, else "tomorrow", in the template language', () => {
+  assert.equal(wa.dispatchDay(T('2026-11-21T07:29:00Z'), 'en', 14), 'today');       // 12:59 IST
+  assert.equal(wa.dispatchDay(T('2026-11-21T08:30:00Z'), 'en', 14), 'tomorrow');    // 14:00 IST
+  assert.equal(wa.dispatchDay(T('2026-11-21T04:00:00Z'), 'hi', 14), 'आज'); assert.equal(wa.dispatchDay(T('2026-11-21T10:00:00Z'), 'hi', 14), 'कल');
+  assert.equal(wa.dispatchDay(T('2026-11-21T10:00:00Z'), 'mr', 14), 'उद्या'); assert.equal(wa.dispatchDay(T('2026-11-21T10:00:00Z'), 'bn', 14), 'আগামীকাল');
+});
+
+test('wa v2: the A/B summary compares like with like and says "too early" until there is enough data', () => {
+  const row = (key, confirm, cancel) => ({ template_key: key, shipping_province: 'Rajasthan', tap_confirm: confirm, tap_cancel: cancel, delivered: true, read: true, confirmation_status: 'pending' });
+  const few = wa.abSummary([row('m2_hi', true, false), row('m2_en', false, false)]);
+  assert.match(few.verdict_confirm_tap, /too early/);
+  const rows = []; for (let i = 0; i < 300; i++) { rows.push(row('m2_hi', i < 90, false)); rows.push(row('m2_en', i < 60, false)); }
+  const big = wa.abSummary(rows);
+  assert.equal(big.regional.sent, 300); assert.equal(big.english.sent, 300); assert.equal(big.confirm_tap_difference_points, 10); assert.match(big.verdict_confirm_tap, /regional is better/);
+  const south = wa.abSummary([{ ...row('m2_en', true, false), shipping_province: 'Kerala' }]);
+  assert.equal(south.south_english_only.sent, 1); assert.equal(south.regional.sent, 0);        // the south is shown on its own, never mixed into the test
+});
