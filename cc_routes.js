@@ -2171,6 +2171,12 @@ module.exports = function mountCcRoutes(app, deps) {
       res.json(await require('./lib/waBridge').status(db));
     } catch (err) { sendError(res, err); }
   });
+  app.get('/api/cc/wa/ab', async (req, res) => {          // message 2 test: regional language vs English (lib/waBridge.js abReport)
+    try {
+      if (req.agent.role !== 'admin') throw new HttpError(403, 'Only the admin can see the WhatsApp test results');
+      res.json(await require('./lib/waBridge').abReport(db, new Date(), req.query.days));
+    } catch (err) { sendError(res, err); }
+  });
   app.post('/api/cc/wa/test-message', async (req, res) => {
     try {
       if (req.agent.role !== 'admin') throw new HttpError(403, 'Only the admin can send a WhatsApp test');
