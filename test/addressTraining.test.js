@@ -46,3 +46,14 @@ test('address training: CSV keeps commas, quotes and Indian scripts intact, with
   assert.ok(lines[1].includes('"गांधी नगर, ""वार्ड 4"""')); assert.ok(lines[1].includes('"a, b"'));
   assert.deepEqual(at.summary([at.prep(row()), at.prep(row({ status: 'rto_initiated', ndr_reason: 'wrong address' })), at.prep(row({ status: 'rto_initiated' }))]), { rows: 3, good: 1, bad: 1, unclear: 1 });
 });
+
+test('address training: prepaid orders can be asked for on their own (no confirmation call, so nobody fixed the address)', async () => {
+  let sql = '';
+  const db = async (q) => { sql = q; return [row({ is_cod: false }), row({ is_cod: true, order_name: '#9' })]; };
+  const out = await at.load(db, { payment: 'prepaid' });
+  assert.match(sql, /t\.is_cod = FALSE/); assert.equal(out[0].payment, 'prepaid'); assert.equal(out[1].payment, 'cod');
+  await at.load(db); assert.match(sql, /t\.is_cod IS NOT FALSE/);                 // the default is still COD only
+  await at.load(db, { payment: 'all' }); assert.match(sql, /WHERE TRUE/);
+  await at.load(db, { payment: 'nonsense' }); assert.match(sql, /t\.is_cod IS NOT FALSE/);   // anything else falls back to COD, never to an injected string
+  assert.ok(at.COLUMNS.includes('payment'));
+});
