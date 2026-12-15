@@ -1655,6 +1655,20 @@ module.exports = function mountCcRoutes(app, deps) {
       await wb.xlsx.write(res); res.end();
     } catch (err) { console.error('[Ops] attempts download error:', err.message); if (!res.headersSent) sendError(res, err); }
   });
+  // Short-address project (owner 2026-12-15): training data for an address model = every shipped COD order's address with what really happened to the parcel (lib/addressTraining.js).
+  // ?summary=1 gives only the counts; ?open=1 also includes shipments that are still moving. Admin only, read only.
+  app.get('/api/cc/ops/address-training.csv', async (req, res) => {
+    try {
+      if (req.agent.role !== 'admin') throw new HttpError(403, 'Only the admin can download the address data');
+      const at = require('./lib/addressTraining');
+      await require('./lib/shipTrackDb').ensureTables(db);
+      const rows = await at.load(db, { includeOpen: String(req.query.open || '') === '1' });
+      if (String(req.query.summary || '') === '1') return res.json(at.summary(rows));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="address_training_${istToday()}.csv"`);
+      res.send(at.toCsv(rows));
+    } catch (err) { console.error('[Address] training download error:', err.message); if (!res.headersSent) sendError(res, err); }
+  });
   // One AWB asked LIVE from Shiprocket: every raw scan, how the CRM reads each scan, and what the CRM has stored. For checking the numbers by hand.
   app.get('/api/cc/ops/verify', async (req, res) => {
     try {
