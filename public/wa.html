@@ -19,6 +19,7 @@ table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-ali
   <p class="mute" style="margin:0 0 6px">It goes to your phone through the WhatsApp service within a minute. It needs the mode to be <b>test</b> or <b>on</b>. Tap the buttons on your phone to test them: nothing changes in any order.</p>
   <div id="nums" class="row"></div><div class="row" id="kinds"></div><div id="msg"></div></div>
 <div class="card"><h2>Last 24 hours (real orders)</h2><div id="day" class="mute">Loading…</div></div>
+<div class="card"><h2>Message 2 test: regional language vs English (last 14 days)</h2><div id="ab" class="mute">Loading…</div></div>
 <div class="card"><h2>Latest messages</h2><div id="recent" class="mute">Loading…</div></div>
 </main>
 <script>
@@ -27,6 +28,7 @@ table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-ali
   var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var kind = 'confirm', slot = 0, ntest = 0;
   var KINDS = [['confirm', 'First message'], ['reminder_1', 'Reminder 1'], ['reminder_2', 'Reminder 2'], ['reminder_3', 'Reminder 3'],
+    ['m2_hi', 'Msg 2 Hindi'], ['m2_mr', 'Msg 2 Marathi'], ['m2_bn', 'Msg 2 Bengali'], ['m2_en', 'Msg 2 English'], ['m3_en', 'Msg 3'], ['m4_en', 'Msg 4'], ['m5_en', 'Msg 5'],
     ['prepaid_confirm', 'Prepaid confirmation'], ['ofd_1', 'Out for delivery'], ['ndr_1', 'Delivery failed']];   // the last three also stand for ofd_2 and ndr_2/ndr_3, which use the same templates
   function when(v) { return v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; }
   function api(url, opt) { return fetch(url, opt).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(r.status === 401 ? 'Please sign in first (open the CRM, then come back here).' : (j.error || 'Request failed')); return j; }); }); }
@@ -54,6 +56,14 @@ table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-ali
     $('recent').innerHTML = rec.length ? '<table><tr><th>When</th><th>Order</th><th>Message</th><th>Status</th><th>Note</th></tr>' + rec.map(function (m) { return '<tr><td>' + esc(when(m.sent_at || m.created_at)) + '</td><td>' + esc(m.order_name || '') + (m.is_test ? ' <span class="pill">test</span>' : '') + '</td><td>' + esc(m.template_key) + '</td><td>' + esc(m.status) + '</td><td>' + esc(m.error_code || '') + '</td></tr>'; }).join('') + '</table>' : 'No messages yet.';
   }
   function load() { api('/api/cc/wa/status').then(function (s) { $('err').hidden = true; draw(s); }).catch(function (e) { $('err').hidden = false; $('err').textContent = e.message; }); }
-  load(); setInterval(load, 30000);
+  function drawAb(a) {
+    var row = function (name, g) { return '<tr><td>' + name + '</td><td>' + g.sent + '</td><td>' + g.read + '</td><td>' + g.tap_confirm + ' (' + g.confirm_tap_pct + '%)</td><td>' + g.tap_cancel + ' (' + g.cancel_tap_pct + '%)</td><td>' + g.confirmed_24h + ' (' + g.confirmed_24h_pct + '%)</td></tr>'; };
+    var langs = Object.keys(a.by_language || {}).map(function (l) { return row('&nbsp;&nbsp;' + ({ hi: 'Hindi', mr: 'Marathi', bn: 'Bengali' }[l] || l) + ' areas: regional', a.by_language[l].regional) + row('&nbsp;&nbsp;' + ({ hi: 'Hindi', mr: 'Marathi', bn: 'Bengali' }[l] || l) + ' areas: English', a.by_language[l].english); }).join('');
+    $('ab').innerHTML = (a.messages ? '' : '<div class="mute">No message 2 sent with the new plan yet. It starts when WA_V2 is on.</div>') +
+      '<table><tr><th>Group</th><th>Sent</th><th>Read</th><th>Tapped Confirm</th><th>Tapped Cancel</th><th>Confirmed in 24 h (any way)</th></tr>' + row('<b>Regional language</b>', a.regional) + row('<b>English</b>', a.english) + langs + row('South (English only, not part of the test)', a.south_english_only) + '</table>' +
+      '<div style="margin-top:6px">Confirm taps: <b>' + esc(a.verdict_confirm_tap) + '</b> (regional minus English: ' + a.confirm_tap_difference_points + ' points)</div><div>Confirmed in 24 h: <b>' + esc(a.verdict_confirmed_24h) + '</b></div>';
+  }
+  function loadAb() { api('/api/cc/wa/ab?days=14').then(drawAb).catch(function (e) { $('ab').textContent = e.message; }); }
+  load(); setInterval(load, 30000); loadAb(); setInterval(loadAb, 300000);
 })();
 </script></body></html>
