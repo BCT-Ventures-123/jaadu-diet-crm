@@ -66,7 +66,7 @@ const row = (id, o) => ({ id, assigned_to: 'CC', risk_score: 0, flow_attempts: 0
 
 test('IVR backup: a daytime order of a logged-in team that nobody pressed Call on for 6 minutes', async () => {
   const fdb = require('../lib/ccFlowDb'); fdb._reset();
-  const env = { CC_FLOW_FROM: '2026-12-09', CC_FLOW_TO: '2026-12-31', CC_FLOW_CLOSE: '19:00', DUTY_FROM: '2026-12-12' };
+  const env = { CC_FLOW_FROM: '2026-12-09', CC_FLOW_TO: '2026-12-31', CC_FLOW_CLOSE: '19:00', DUTY_FROM: '2026-12-12', AMAN_ROLE: 'off' };   // the older rule: Aman's weekday orders run the flow too (his new role: see test/amanRole.test.js)
   const now = at('2026-12-14T11:10:00');
   const rows = [
     row('due', { order_at: at('2026-12-14T11:03:00') }),                                       // 7 minutes, nobody called: backup
@@ -79,11 +79,13 @@ test('IVR backup: a daytime order of a logged-in team that nobody pressed Call o
   assert.deepEqual(await fdb.backupCandidates(stubDb(rows), now, env, { cc: true, aman: false }), ['due']);
   assert.deepEqual(await fdb.backupCandidates(stubDb(rows), now, env, { cc: false, aman: false }), []);         // nobody on duty: no backup (the cover rules decide)
   assert.deepEqual((await fdb.backupCandidates(stubDb(rows), now, env, { cc: true, aman: true })).sort(), ['aman', 'due']);
+  const { AMAN_ROLE, ...newRole } = env;                                                            // Aman's new role: his weekday orders have no flow, so no backup call either
+  assert.deepEqual((await fdb.backupCandidates(stubDb(rows), now, newRole, { cc: true, aman: true })).sort(), ['due']);
 });
 
 test('fast-flow lists: Call now shows the viewer\'s own new orders; the backlog shows both owners\' leftovers', async () => {
   const fdb = require('../lib/ccFlowDb'); fdb._reset();
-  const env = { CC_FLOW_FROM: '2026-12-09', CC_FLOW_TO: '2026-12-31', CC_FLOW_CLOSE: '19:00', CC_FLOW_ROUTE_FROM: '2026-12-08T18:30:00+05:30', DUTY_FROM: '2026-12-12' };
+  const env = { CC_FLOW_FROM: '2026-12-09', CC_FLOW_TO: '2026-12-31', CC_FLOW_CLOSE: '19:00', CC_FLOW_ROUTE_FROM: '2026-12-08T18:30:00+05:30', DUTY_FROM: '2026-12-12', AMAN_ROLE: 'off' };   // the older rule (his new role: test/amanRole.test.js)
   const now = at('2026-12-13T10:00:00');                                                         // Sunday
   const rows = [row('cc-new', { order_at: at('2026-12-13T09:55:00') }), row('sat-left', { assigned_to: 'InHouse', order_at: at('2026-12-12T15:00:00') }),
     row('aman-new', { assigned_to: 'InHouse', order_at: at('2026-12-13T09:58:00') })];

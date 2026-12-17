@@ -1,0 +1,91 @@
+// Aman's new role (owner 2026-12-17): the call centre takes every order, Aman gets 30 of yesterday's leads a day, Saturday he works alone.
+const test = require('node:test');
+const assert = require('node:assert');
+const ar = require('../lib/amanRole');
+const f = require('../lib/ccFlow');
+
+const at = (iso) => new Date(iso + '+05:30');
+const NOW = at('2026-12-17T10:00:00');            // a Thursday
+
+test('routing: the call centre takes every new order; Saturday (call centre off) Aman takes all; Sunday (Aman off) the call centre', () => {
+  assert.equal(ar.routeNew('none').assigned_to, 'CC');
+  assert.equal(ar.routeNew('cc').assigned_to, 'InHouse');
+  assert.equal(ar.routeNew('aman').assigned_to, 'CC');
+});
+
+test('settings: on by default, quota 30, AMAN_ROLE=off switches it off', () => {
+  assert.deepEqual([ar.settings({}).on, ar.settings({}).quota], [true, 30]);
+  assert.equal(ar.settings({ AMAN_ROLE: 'off' }).on, false);
+  assert.equal(ar.settings({ AMAN_DAILY_QUOTA: '20' }).quota, 20);
+});
+
+test('D-1 pick: only the call centre\'s open leads from yesterday, never called first, at most the quota', () => {
+  const mk = (id, o = {}) => ({ id, team: 'CC', placed_at: at('2026-12-16T14:00:00'), attempts: 0, dnp_attempts: 0, spoke: false, today_attempts: 0, callback_at: null, ...o });
+  const leads = [
+    mk('a', { attempts: 2, dnp_attempts: 2 }), mk('b'), mk('c', { placed_at: at('2026-12-15T14:00:00') }),    // c is two days old
+    mk('d', { placed_at: at('2026-12-17T08:00:00') }), mk('e', { team: 'InHouse' }), mk('f', { spoke: true }),
+    mk('g', { callback_at: at('2026-12-17T16:00:00') }), mk('h', { today_attempts: 1 }), mk('i', { placed_at: at('2026-12-16T09:00:00') }),
+  ];
+  const m = ar.pickD1({ leads, now: NOW, need: 30 });
+  assert.deepEqual(m.map(x => x.id), ['i', 'b', 'a']);                      // never called first (oldest first), then the one with tries
+  assert.deepEqual(ar.pickD1({ leads, now: NOW, need: 1 }).map(x => x.id), ['i']);
+  assert.equal(ar.pickD1({ leads, now: NOW, need: 0 }).length, 0);
+  assert.ok(m.every(x => x.from === 'CC' && x.to === 'InHouse' && x.reason === 'aman_d1'));
+  assert.deepEqual(ar.pickD1({ leads, now: NOW, need: 30, isReview: (l) => l.id === 'b' }).map(x => x.id), ['i', 'a']);
+});
+
+test('leftover: Aman\'s older leads go back to the call centre, except today\'s hand-over and a callback still to come', () => {
+  const mk = (id, o = {}) => ({ id, team: 'InHouse', placed_at: at('2026-12-16T14:00:00'), callback_at: null, ...o });
+  const leads = [mk('a'), mk('b'), mk('c', { callback_at: at('2026-12-17T16:00:00') }), mk('d', { placed_at: at('2026-12-17T09:00:00') }), mk('e', { team: 'CC' }), mk('f', { callback_at: at('2026-12-17T09:00:00') })];
+  const m = ar.leftoverMoves({ leads, now: NOW, keep: new Set(['b']) });
+  assert.deepEqual(m.map(x => x.id), ['a', 'f']);
+  assert.ok(m.every(x => x.from === 'InHouse' && x.to === 'CC' && x.reason === 'aman_leftover'));
+});
+
+test('which days: the daily 30 only on a normal day; leftovers go back except on Saturday', () => {
+  assert.equal(ar.allotToday('none'), true); assert.equal(ar.allotToday('cc'), false); assert.equal(ar.allotToday('aman'), false);
+  assert.equal(ar.sweepToday('none'), true); assert.equal(ar.sweepToday('aman'), true); assert.equal(ar.sweepToday('cc'), false);
+});
+
+test('3 / 5 / 10 minute rule: the call centre always, Aman only for orders placed on Saturday', () => {
+  const s = f.settings({ CC_FLOW_FROM: '2026-12-09', CC_FLOW_TO: '2026-12-31', DUTY_FROM: '2026-12-12' });
+  assert.equal(f.flowOwned({ assigned_to: 'CC', created_at: at('2026-12-17T11:00:00') }, s), true);
+  assert.equal(f.flowOwned({ assigned_to: 'InHouse', created_at: at('2026-12-17T11:00:00'), risk_score: 5 }, s), false);   // Thursday
+  assert.equal(f.flowOwned({ assigned_to: 'InHouse', created_at: at('2026-12-19T11:00:00'), risk_score: 5 }, s), true);    // Saturday
+  const off = f.settings({ CC_FLOW_FROM: '2026-12-09', CC_FLOW_TO: '2026-12-31', DUTY_FROM: '2026-12-12', AMAN_ROLE: 'off' });
+  assert.equal(f.flowOwned({ assigned_to: 'InHouse', created_at: at('2026-12-17T11:00:00'), risk_score: 5 }, off), true);   // the older rule
+});
+
+// A database stub: answers by the text of the query.
+function stub({ leads, given = [] }) {
+  const log = [];
+  const db = async (sql, p) => {
+    log.push(sql);
+    if (/FROM team_leave/.test(sql)) return [];
+    if (/SELECT order_id FROM order_status_events/.test(sql)) return given.map(id => ({ order_id: id }));
+    if (/FROM orders_master o\s+LEFT JOIN LATERAL/.test(sql)) return leads;
+    if (/^\s*UPDATE orders_master/.test(sql)) return p[0].map(id => ({ id }));
+    return [];
+  };
+  db.log = log; return db;
+}
+const L = (id, team, day, o = {}) => ({ id, team, placed_at: at(day + 'T14:00:00'), callback_at: null, attempts: 0, dnp_attempts: 0, dnp_days: 0, spoke: false, today_attempts: 0, ...o });
+
+test('tick: hands over the quota from yesterday, sends leftovers back, and gives no more once the quota is reached', async () => {
+  const leads = [L('y1', 'CC', '2026-12-16'), L('y2', 'CC', '2026-12-16'), L('old', 'InHouse', '2026-12-14')];
+  const r = await ar.tick(stub({ leads }), NOW, { AMAN_DAILY_QUOTA: '1' });
+  assert.equal(r.planned, 2); assert.equal(r.moved, 2);
+  assert.deepEqual(r.byReason, { aman_d1: 1, aman_leftover: 1 });
+  const full = await ar.tick(stub({ leads: [L('y2', 'CC', '2026-12-16')], given: ['y1'] }), NOW, { AMAN_DAILY_QUOTA: '1' });
+  assert.equal(full.planned, 0);                                       // already given today: nothing more
+});
+
+test('tick: Saturday Aman keeps everything; Sunday the leftovers go back and he gets nothing; outside the hours or switched off nothing happens', async () => {
+  const leads = [L('y1', 'CC', '2026-12-18'), L('old', 'InHouse', '2026-12-17')];
+  const sat = at('2026-12-19T10:00:00'), sun = at('2026-12-20T10:00:00');
+  assert.equal((await ar.tick(stub({ leads }), sat, {})).planned, 0);
+  const s = await ar.tick(stub({ leads }), sun, {});
+  assert.deepEqual(s.byReason, { aman_leftover: 1 });
+  assert.equal((await ar.tick(stub({ leads }), at('2026-12-17T07:00:00'), {})).idle, 'outside the allot hours');
+  assert.equal((await ar.tick(stub({ leads }), NOW, { AMAN_ROLE: 'off' })).on, false);
+});
