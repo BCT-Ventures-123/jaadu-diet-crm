@@ -11,21 +11,22 @@
   };
   var NAV = PAGE === 'aman' ? [
     // Aman's new role (owner 2026-12-17): only his daily leads (and his report). No repeat list, duplicates, call-centre queue or delivery follow-up any more.
-    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call']], badge: ['fresh'] },
-    { id: 'reports', label: 'Reports', tabs: [['amanreport', 'Daily report'], ['xall', 'Lead workbench']], badge: [] }
+    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['duplicates', 'Duplicates']], badge: ['fresh', 'duplicates'] }
   ] : [
     { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['callbacks', 'Callbacks']], badge: ['fresh'] },
     { id: 'reports', label: 'Reports', tabs: [['ccreport', 'Daily report'], ['calllog', 'Call logs'], ['xall', 'Lead workbench']], badge: [] }
   ];
   // Call-centre fast flow (public/flow-ui.js adds these two tabs; they are hidden while the flow is off). Call centre: first in Work. Aman: after his own lists, so Work still opens on Leads to call.
-  var FLOWKEYS = ['flownow', 'flowback'], FLOWTABS = [['flownow', 'Call now'], ['flowback', 'Call centre backlog']];
+  var FLOWKEYS = ['flownow', 'flowback'], FLOWTABS = [['flownow', 'Call now'], ['flowback', 'Backlog']];
   NAV[0].tabs = PAGE === 'cc' ? FLOWTABS.concat(NAV[0].tabs) : NAV[0].tabs.concat(FLOWTABS);
   NAV[0].badge = NAV[0].badge.concat(FLOWKEYS);
-  var nav, sub, tries = 0;
+  var nav, sub, tries = 0, landed = false;
   function tab(k) { return document.querySelector('.tab[data-tab="' + k + '"]'); }
   // Aman works only his daily leads (owner 2026-12-17): the call-centre backlog is not his, except on Saturday when the call centre is off.
   function istSaturday() { return new Date(Date.now() + 19800000).getUTCDay() === 6; }
-  function shown(t) { if (PAGE === 'aman' && t[0] === 'flowback' && !istSaturday()) return false; if (FLOWKEYS.indexOf(t[0]) < 0) return true; var e = tab(t[0]); return !!e && e.style.display !== 'none'; }
+  // Call centre (owner 2026-12-17): one order of work, no choices. While the fast flow runs it is Call now, then the Backlog, then Callbacks; the plain "Leads to call" list is only the fallback when the flow is off.
+  function flowOn() { var e = tab('flownow'); return !!e && e.style.display !== 'none'; }
+  function shown(t) { if (PAGE === 'cc' && t[0] === 'fresh' && flowOn()) return false; if (PAGE === 'aman' && t[0] === 'flowback' && !istSaturday()) return false; if (FLOWKEYS.indexOf(t[0]) < 0) return true; var e = tab(t[0]); return !!e && e.style.display !== 'none'; }
   function cnt(k) { var t = tab(k), c = t && t.querySelector('.count'); return c ? (parseInt(c.textContent, 10) || 0) : 0; }
   function activeKey() { var a = document.querySelector('.tabs-bar .tab.active'); return a ? a.getAttribute('data-tab') : null; }
   function groupOf(k) { return NAV.filter(function (g) { return g.tabs.some(function (t) { return t[0] === k; }); })[0] || NAV[0]; }
@@ -42,7 +43,10 @@
   }
   function sync() {
     if (!nav) return;
-    var k = activeKey(), g = groupOf(k);
+    var k = activeKey();
+    // The call centre lands on Call now when the page opens (the plain list is hidden while the flow runs).
+    if (PAGE === 'cc' && !landed && flowOn()) { landed = true; if (k === 'fresh') { var n0 = tab('flownow'); if (n0) { n0.click(); k = activeKey(); } } }
+    var g = groupOf(k);
     nav.querySelectorAll('.ds-nav-item').forEach(function (b) {
       var grp = NAV.filter(function (x) { return x.id === b.getAttribute('data-g'); })[0];
       b.classList.toggle('on', grp === g);

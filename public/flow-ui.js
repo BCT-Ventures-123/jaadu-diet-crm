@@ -77,7 +77,7 @@
       var f = d.flow, due = new Date(f.due).getTime();
       return '<tr>' + common(d) + '<td><span class="fw-step">Call ' + f.step + '</span><div class="sub-text">due ' + hm(f.due) + '</div></td>' +
         '<td><span class="fw-cd" data-due="' + due + '">…</span><div class="sub-text">order ' + hm(f.t0) + '</div></td><td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
-    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">No new order waiting</div>New orders appear here the moment they arrive.</div></td></tr>';
+    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Call now is clear</div>' + (STATE.backlog.length ? 'Work the Call centre backlog now (' + STATE.backlog.length + ' waiting). New orders appear here the moment they arrive.' : 'New orders appear here the moment they arrive.') + '</div></td></tr>';
     $('flowBackInfo').textContent = STATE.backlog.length + ' open order(s) · after 2 calls, from an earlier day, or left at 6:30 PM · ' + new Date().toLocaleTimeString();
     $('flowBackBody').innerHTML = STATE.backlog.length ? STATE.backlog.map(function (d) {
       return '<tr>' + common(d) + '<td><span class="fw-why">' + esc(WHY[d.flow.reason] || d.flow.reason) + '</span></td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' : '—') + '</td>' +
