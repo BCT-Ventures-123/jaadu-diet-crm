@@ -668,6 +668,20 @@ async function autopilotTick() {
 }
 cron.schedule('* * * * *', autopilotTick);
 
+// Every 5 minutes: Aman's daily hand-over (lib/amanRole.js): his 30 leads from yesterday's orders, and yesterday's leftovers back to the call centre. AMAN_ROLE=off switches it off.
+let amanRoleBusy = false;
+async function amanRoleTick() {
+  if (amanRoleBusy) return;
+  amanRoleBusy = true;
+  try {
+    const r = await require('./lib/amanRole').tick(db);
+    if (r.planned) console.log('[AmanRole]', JSON.stringify(r));
+  } catch (err) {
+    console.error('[AmanRole] Error:', err.message);
+  } finally { amanRoleBusy = false; }
+}
+cron.schedule('*/5 * * * *', amanRoleTick);
+
 // Every minute: IVR calls (only when IVR_MODE=on, inside the 6-9 AM and 6-11 PM windows, up to IVR_DAILY_CAP calls a day). Runs on the worker only.
 async function ivrTick() {
   try {

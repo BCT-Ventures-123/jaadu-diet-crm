@@ -357,6 +357,12 @@ async function teamLeaveToday() {
 async function routeOrder(shopifyOrderId) {
   const apLib = require('./lib/autopilot');
   const s = apLib.settings();
+  // Aman's new role (lib/amanRole.js, owner 2026-12-17): every new order goes to the call centre; on a day the call centre is off (Saturday) Aman takes all, on his own day off the call centre does.
+  { const ar = require('./lib/amanRole');
+    if (ar.settings().on) {
+      const off = await teamLeaveToday(), r = ar.routeNew(off);
+      return { assigned_to: r.assigned_to, route_percent: ((shopifyOrderId % 10000) % 100) + 1, leave: off === 'cc' || off === 'aman' ? off : undefined, reason: r.reason };
+    } }
   // Duty from the CRM login (lib/duty.js, owner 2026-12-11): while the fast flow runs, a new order goes to the team that is logged in
   // (the call centre first Sunday to Friday, Aman first on Saturday); with nobody logged in, to the team that works the next morning.
   { const fl = require('./lib/ccFlow'), du = require('./lib/duty'), ds = du.settings();
@@ -710,7 +716,8 @@ app.post('/webhook/shopify/order-created', async (req, res) => {
       [phone]
     );
     // Normally risky, repeat and duplicate orders go to Aman. On a day Aman is on leave the owner's rule (100 percent to the team that is working) wins, so they go to the call centre.
-    const forceInHouse = !routing.leave && ((riskResult?.score || 0) >= 40 || !!priorOrder || !!dupResult?.is_duplicate);
+    // With Aman's new role (lib/amanRole.js) nothing is forced to him any more: risky, repeat and duplicate orders go where the routing says (the call centre).
+    const forceInHouse = !require('./lib/amanRole').settings().on && !routing.leave && ((riskResult?.score || 0) >= 40 || !!priorOrder || !!dupResult?.is_duplicate);
 
     const inserted = await dbOne(`
       INSERT INTO orders_master (
@@ -914,6 +921,7 @@ app.get('/api/aman/fresh-leads', async (req, res) => {
     // Open repeat ORDERS (same phone as an earlier order) are COD orders waiting for confirmation, so they are called from this list like any other order (owner 2026-11-28).
     // The Repeat customers page is only for calling the customer list. A failure here leaves the list as it was.
     try {
+      if (require('./lib/amanRole').settings().on) throw new Error('skipped: Aman works only his daily leads');     // lib/amanRole.js: no repeat orders added to his list
       const have = new Set(rows.map(r => String(r.id)));
       const rep = await db(
         `SELECT v.*, o.line_items, o.shipping_address1, o.shipping_address2, o.address_fixed, o.shopify_created_at, o.callback_at, o.callback_note, o.risk_score AS o_risk,
@@ -922,7 +930,7 @@ app.get('/api/aman/fresh-leads', async (req, res) => {
          WHERE COALESCE(o.dnc, FALSE) = FALSE
            AND NOT (COALESCE(o.lead_locked_by, '') IN ('IVR', 'WHATSAPP') AND COALESCE(o.lead_locked_at > NOW() - INTERVAL '15 minutes', FALSE))`);
       rep.forEach(r => { if (!have.has(String(r.id))) rows.push({ ...r, risk_score: r.risk_score != null ? r.risk_score : (r.o_risk || 0), age_minutes: r.age_minutes != null ? r.age_minutes : r.o_age, is_repeat_order: true }); });
-    } catch (e) { console.error('[Aman] repeat orders not added to Leads to call:', e.message); }
+    } catch (e) { if (!/^skipped:/.test(e.message)) console.error('[Aman] repeat orders not added to Leads to call:', e.message); }
     // Smart queue: best lead to call next first, with the reason (lib/queue.js).
     const { dnpStatus } = require('./lib/dnp'), { callbackBadge } = require('./lib/callback'), queueLib = require('./lib/queue');
     const tries = rows.length ? await db(`SELECT order_id, created_at FROM lead_call_log WHERE order_id = ANY($1) AND disposition = 'dnp'`, [rows.map(r => r.id)]) : [];
@@ -1192,6 +1200,7 @@ app.get('/api/aman/cc-queue', async (req, res) => {
 // Pull CC orders to InHouse (Aman)
 app.post('/api/aman/pull-cc', async (req, res) => {
   try {
+    if (require('./lib/amanRole').settings().on) return res.status(403).json({ error: 'Aman no longer pulls call-centre leads: he gets his daily leads automatically.' });
     const { count, order_id } = req.body || {};
     if (order_id) {
       const r = await db(
