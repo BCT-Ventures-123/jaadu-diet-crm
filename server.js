@@ -717,7 +717,8 @@ app.post('/webhook/shopify/order-created', async (req, res) => {
     );
     // Normally risky, repeat and duplicate orders go to Aman. On a day Aman is on leave the owner's rule (100 percent to the team that is working) wins, so they go to the call centre.
     // With Aman's new role (lib/amanRole.js) nothing is forced to him any more: risky, repeat and duplicate orders go where the routing says (the call centre).
-    const forceInHouse = !require('./lib/amanRole').settings().on && !routing.leave && ((riskResult?.score || 0) >= 40 || !!priorOrder || !!dupResult?.is_duplicate);
+    // With Aman's new role (lib/amanRole.js, owner 2026-12-17) only duplicate orders still go to Aman (he reviews them, they are not part of his 30); risky and repeat orders go where the routing says (the call centre).
+    const forceInHouse = require('./lib/amanRole').settings().on ? !!dupResult?.is_duplicate : (!routing.leave && ((riskResult?.score || 0) >= 40 || !!priorOrder || !!dupResult?.is_duplicate));
 
     const inserted = await dbOne(`
       INSERT INTO orders_master (
@@ -921,7 +922,8 @@ app.get('/api/aman/fresh-leads', async (req, res) => {
     // Open repeat ORDERS (same phone as an earlier order) are COD orders waiting for confirmation, so they are called from this list like any other order (owner 2026-11-28).
     // The Repeat customers page is only for calling the customer list. A failure here leaves the list as it was.
     try {
-      if (require('./lib/amanRole').settings().on) throw new Error('skipped: Aman works only his daily leads');     // lib/amanRole.js: no repeat orders added to his list
+      // lib/amanRole.js: no repeat orders added to his list, except on Saturday when he takes every order alone
+      if (require('./lib/amanRole').settings().on && new Date(Date.now() + 19800000).getUTCDay() !== 6) throw new Error('skipped: Aman works only his daily leads');
       const have = new Set(rows.map(r => String(r.id)));
       const rep = await db(
         `SELECT v.*, o.line_items, o.shipping_address1, o.shipping_address2, o.address_fixed, o.shopify_created_at, o.callback_at, o.callback_note, o.risk_score AS o_risk,
