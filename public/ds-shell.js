@@ -10,9 +10,8 @@
     reports: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'
   };
   var NAV = PAGE === 'aman' ? [
-    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['repeat', 'Repeat customers']], badge: ['fresh'] },
-    { id: 'follow', label: 'Follow-up', tabs: [['predelivery', 'Before delivery'], ['postdelivery', 'After delivery'], ['ndr', 'Undelivered (NDR)']], badge: ['predelivery', 'postdelivery', 'ndr'] },
-    { id: 'review', label: 'Review', tabs: [['duplicates', 'Duplicates'], ['ccqueue', 'Call-centre queue']], badge: ['duplicates'] },
+    // Aman's new role (owner 2026-12-17): only his daily leads (and his report). No repeat list, duplicates, call-centre queue or delivery follow-up any more.
+    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call']], badge: ['fresh'] },
     { id: 'reports', label: 'Reports', tabs: [['amanreport', 'Daily report'], ['xall', 'Lead workbench']], badge: [] }
   ] : [
     { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['callbacks', 'Callbacks']], badge: ['fresh'] },
@@ -24,7 +23,9 @@
   NAV[0].badge = NAV[0].badge.concat(FLOWKEYS);
   var nav, sub, tries = 0;
   function tab(k) { return document.querySelector('.tab[data-tab="' + k + '"]'); }
-  function shown(t) { if (FLOWKEYS.indexOf(t[0]) < 0) return true; var e = tab(t[0]); return !!e && e.style.display !== 'none'; }
+  // Aman works only his daily leads (owner 2026-12-17): the call-centre backlog is not his, except on Saturday when the call centre is off.
+  function istSaturday() { return new Date(Date.now() + 19800000).getUTCDay() === 6; }
+  function shown(t) { if (PAGE === 'aman' && t[0] === 'flowback' && !istSaturday()) return false; if (FLOWKEYS.indexOf(t[0]) < 0) return true; var e = tab(t[0]); return !!e && e.style.display !== 'none'; }
   function cnt(k) { var t = tab(k), c = t && t.querySelector('.count'); return c ? (parseInt(c.textContent, 10) || 0) : 0; }
   function activeKey() { var a = document.querySelector('.tabs-bar .tab.active'); return a ? a.getAttribute('data-tab') : null; }
   function groupOf(k) { return NAV.filter(function (g) { return g.tabs.some(function (t) { return t[0] === k; }); })[0] || NAV[0]; }
