@@ -14,12 +14,20 @@ test('settings: defaults, off switch, overrides', () => {
   assert.equal(f.settings({ CC_FLOW_OPEN: '09:15' }).openMin, 9 * 60 + 15);
 });
 
-test('active: starts at 18:30 on 2026-12-08, ends after the last flow day, off switch', () => {
+test('active: starts at 18:30 on 2026-12-08, ends after the last flow day (when one is set), off switch', () => {
+  const s = f.settings({ CC_FLOW_TO: '2026-12-16' });
   assert.equal(f.active(at('2026-12-08T18:29:00'), s), false);
   assert.equal(f.active(at('2026-12-08T18:30:00'), s), true);
   assert.equal(f.active(at('2026-12-16T23:59:00'), s), true);
   assert.equal(f.active(at('2026-12-17T00:00:00'), s), false);
   assert.equal(f.active(at('2026-12-10T12:00:00'), f.settings({ CC_FLOW: 'off' })), false);
+});
+
+test('active: with no end date set the flow keeps running (owner 2026-12-17)', () => {
+  const open = f.settings({});
+  assert.equal(f.active(at('2026-12-17T12:00:00'), open), true);
+  assert.equal(f.active(at('2027-06-01T12:00:00'), open), true);
+  assert.equal(f.active(at('2027-06-01T12:00:00'), f.settings({ CC_FLOW: 'off' })), false);
 });
 
 test('routing: night, morning, daytime, Saturday, Sunday, edges', () => {
@@ -34,7 +42,7 @@ test('routing: night, morning, daytime, Saturday, Sunday, edges', () => {
   assert.equal(r('2026-12-13T07:00:00'), 'CC');            // Sunday early: the call centre (Aman is off)
   assert.equal(r('2026-12-13T12:00:00'), 'CC');
   assert.equal(r('2026-12-13T19:00:00'), 'InHouse');       // Sunday night waits for Monday
-  assert.equal(r('2026-12-17T10:00:00'), null);            // after the flow
+  assert.equal(f.routeFor(at('2026-12-17T10:00:00'), f.settings({ CC_FLOW_TO: '2026-12-16' })), null);   // after the flow (when an end date is set)
   assert.equal(f.routeFor(at('2026-12-10T10:00:00'), f.settings({ CC_FLOW: 'off' })), null);
 });
 
@@ -66,8 +74,8 @@ test('place: live steps, backlog reasons, callbacks, old orders', () => {
   // today's order placed before the flow days: still in the normal Fresh list until the sweep
   assert.equal(f.place(o('2026-12-08T10:00:00', 0), at('2026-12-08T18:00:00'), s).where, 'fresh');
   assert.equal(f.place(o('2026-12-08T10:00:00', 0), at('2026-12-08T18:30:00'), s).where, 'backlog');
-  // outside the flow everything is Fresh again
-  assert.equal(f.place(o('2026-12-09T09:00:00', 5), at('2026-12-18T09:00:00'), s).where, 'fresh');
+  // outside the flow (an end date was set) everything is Fresh again
+  assert.equal(f.place(o('2026-12-09T09:00:00', 5), at('2026-12-18T09:00:00'), f.settings({ CC_FLOW_TO: '2026-12-16' })).where, 'fresh');
   assert.equal(f.place(o('2026-12-09T09:00:00', 0), at('2026-12-09T09:01:00'), f.settings({ CC_FLOW: 'off' })).where, 'fresh');
 });
 
