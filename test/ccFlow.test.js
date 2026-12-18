@@ -64,9 +64,16 @@ test('place: live steps, backlog reasons, callbacks, old orders', () => {
   assert.equal(p2.where, 'live'); assert.equal(p2.due_ms, -60e3);        // overdue by 1 minute
   const p3 = f.place(o('2026-12-09T09:00:00', 1), at('2026-12-09T09:06:00'), s);
   assert.equal(p3.step, 2); assert.equal(p3.due_ms, 4 * 60e3);
-  assert.deepEqual(f.place(o('2026-12-09T09:00:00', 2), at('2026-12-09T09:06:00'), s), { where: 'backlog', reason: 'two_calls_done' });
-  assert.equal(f.place(o('2026-12-09T09:00:00', 3), at('2026-12-09T09:06:00'), s).where, 'backlog');
-  assert.equal(f.place(o('2026-12-08T11:00:00', 0), at('2026-12-09T10:00:00'), s).reason, 'older_order');      // yesterday's order
+  const third = f.place(o('2026-12-09T09:00:00', 2), at('2026-12-09T09:12:00'), s);                             // two calls done: still fresh, call 3 about 2 hours after the order
+  assert.equal(third.where, 'later'); assert.equal(third.due.toISOString(), at('2026-12-09T11:00:00').toISOString());
+  assert.equal(f.place(o('2026-12-09T09:00:00', 2), at('2026-12-09T11:01:00'), s).where, 'live');
+  assert.equal(f.place(o('2026-12-09T09:00:00', 2, { last_call_at: at('2026-12-09T10:50:00') }), at('2026-12-09T11:01:00'), s).where, 'later');   // not twice within 90 minutes
+  const fourth = f.place(o('2026-12-09T09:00:00', 3), at('2026-12-09T12:00:00'), s);
+  assert.equal(fourth.where, 'later'); assert.equal(fourth.due.toISOString(), at('2026-12-09T17:00:00').toISOString());
+  assert.deepEqual(f.place(o('2026-12-09T09:00:00', 4), at('2026-12-09T17:30:00'), s), { where: 'backlog', reason: 'calls_done' });
+  assert.equal(f.place(o('2026-12-08T11:00:00', 0), at('2026-12-09T10:00:00'), s).where, 'fresh');             // placed before the flow days
+  assert.equal(f.place(o('2026-12-09T11:00:00', 1), at('2026-12-10T10:00:00'), s).where, 'live');              // under 24 hours old: still fresh next morning
+  assert.equal(f.place(o('2026-12-09T11:00:00', 1), at('2026-12-10T11:00:00'), s).reason, 'older_order');
   assert.equal(f.place(o('2026-12-09T17:00:00', 1), at('2026-12-09T18:30:00'), s).reason, 'after_close');       // the 6:30 sweep takes everything
   assert.equal(f.place(o('2026-12-09T17:00:00', 1), at('2026-12-09T18:29:00'), s).where, 'live');
   assert.equal(f.place(o('2026-12-09T09:00:00', 1, { callback_at: at('2026-12-09T15:00:00') }), at('2026-12-09T09:06:00'), s).where, 'callback');
@@ -77,6 +84,13 @@ test('place: live steps, backlog reasons, callbacks, old orders', () => {
   // outside the flow (an end date was set) everything is Fresh again
   assert.equal(f.place(o('2026-12-09T09:00:00', 5), at('2026-12-18T09:00:00'), f.settings({ CC_FLOW_TO: '2026-12-16' })).where, 'fresh');
   assert.equal(f.place(o('2026-12-09T09:00:00', 0), at('2026-12-09T09:01:00'), f.settings({ CC_FLOW: 'off' })).where, 'fresh');
+});
+
+test('Call now order: live orders first (newest first), then night orders, then retries', () => {
+  const now = at('2026-12-10T09:30:00');
+  const mk = (id, created, attempts) => ({ id, order_at: at(created), flow: f.place({ created_at: at(created), attempts }, now, s) });
+  const rows = [mk('night1', '2026-12-09T22:00:00', 0), mk('retry', '2026-12-09T15:00:00', 1), mk('live_old', '2026-12-10T09:10:00', 0), mk('night2', '2026-12-10T02:00:00', 0), mk('live_new', '2026-12-10T09:29:00', 0)];
+  assert.deepEqual(rows.sort(f.byWork).map(r => r.id), ['live_new', 'live_old', 'night2', 'night1', 'retry']);
 });
 
 test('banner: the last 30 minutes are backlog only, closed after 18:30 and before opening', () => {
@@ -129,10 +143,10 @@ test('reports: a confirmation after the 10 minutes is not in the 10-minute colum
   assert.equal(r2.totals.confirmed_in_10_min + r2.totals.cancelled_in_10_min + r2.totals.open_after_10_min, r2.totals.orders);
 });
 
-test('reports: an order with two calls and still open is counted as backlog', () => {
+test('reports: an order with two calls and still open stays fresh, not backlog', () => {
   const rows = [ord('1', '2026-12-09T09:00:00', { dials: [at('2026-12-09T09:03:00'), at('2026-12-09T09:10:00')], calls: [{ t: at('2026-12-09T09:04:00'), d: 'dnp' }, { t: at('2026-12-09T09:11:00'), d: 'dnp' }] })];
   const { report1, report2 } = f.buildReports(rows, s, at('2026-12-09T09:30:00'));
-  assert.equal(report1.rows[0].calls_made, 2); assert.equal(report2.totals.calls_in_10_min, 2); assert.equal(report2.totals.in_backlog_now, 1);
+  assert.equal(report1.rows[0].calls_made, 2); assert.equal(report2.totals.calls_in_10_min, 2); assert.equal(report2.totals.in_backlog_now, 0);
 });
 
 test('reports: empty list is all zeros', () => {

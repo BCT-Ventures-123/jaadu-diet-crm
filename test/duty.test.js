@@ -45,7 +45,8 @@ test('fast flow: an order after the close is the next morning\'s first list, not
   assert.equal(f.startOf(o.created_at, fs).toISOString(), at('2026-12-15T08:57:00').toISOString());
   const p = f.place(o, at('2026-12-15T09:10:00'), fs);
   assert.equal(p.where, 'live'); assert.equal(p.step, 1);                                        // fresh in Call now, not "from an earlier day"
-  assert.equal(f.place({ created_at: at('2026-12-14T15:00:00'), attempts: 1 }, at('2026-12-15T09:10:00'), fs).reason, 'older_order');   // yesterday's daytime order is backlog
+  assert.equal(f.place({ created_at: at('2026-12-14T15:00:00'), attempts: 1 }, at('2026-12-15T09:10:00'), fs).where, 'live');   // under 24 hours old: still fresh (owner 2026-12-18)
+  assert.equal(f.place({ created_at: at('2026-12-14T15:00:00'), attempts: 1 }, at('2026-12-15T15:00:00'), fs).reason, 'older_order');
   assert.equal(f.place(o, at('2026-12-16T09:10:00'), fs).reason, 'older_order');                 // a day later it is backlog
   assert.equal(f.inHours(at('2026-12-14T21:30:00'), fs), false); assert.equal(f.inHours(at('2026-12-14T11:00:00'), fs), true);
 });
@@ -93,9 +94,9 @@ test('fast-flow lists: Call now shows the viewer\'s own new orders; the backlog 
   assert.deepEqual(cc.live.map(x => x.id), ['cc-new']);
   assert.deepEqual(cc.backlog.map(x => x.id), ['sat-left']);                                    // Saturday's open order joins the call centre's backlog on Sunday
   const am = await fdb.lists(stubDb(rows), now, env, 'aman');
-  assert.deepEqual(am.live.map(x => x.id), ['aman-new']);
+  assert.deepEqual(am.live.map(x => x.id), ['aman-new', 'sat-left']);                      // his Saturday order is under 24 hours old: still fresh for him, after the new one
   const all = await fdb.lists(stubDb(rows), now, env, null);
-  assert.equal(all.live.length, 2);
+  assert.equal(all.live.length, 3);
 });
 
 test('IVR: the backup call does not wait for the WhatsApp head start, but never calls a customer who answered on WhatsApp', () => {
