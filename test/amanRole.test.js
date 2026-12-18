@@ -186,3 +186,39 @@ test("guard: Aman's page shows only his own fast-flow work", () => {
   const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'flow-ui.js'), 'utf8');
   assert.ok(/\?team=' \+ side/.test(ui), 'the page has to say which side it is');
 });
+// ---------------------------------------------------------------- 30 means 30, callbacks included
+// Owner 2026-12-18: "we will need only 30 not more than that". A callback he promised yesterday stays
+// with him through the sweep, so it has to take one of today's 30 rather than sit on top of them.
+const FRI = at('2026-12-18T09:00:00');                       // a Friday, nobody off
+const ccLeads = (n) => Array.from({ length: n }, (_, i) => L('cc' + i, 'CC', '2026-12-17'));
+
+test('tick: a kept callback takes one of the 30, it does not add to them', async () => {
+  // five callbacks he promised, still in the future: leftoverMoves leaves them with him
+  const kept = Array.from({ length: 5 }, (_, i) => L('cb' + i, 'InHouse', '2026-12-16', { callback_at: at('2026-12-18T17:00:00') }));
+  const r = await ar.tick(stub({ leads: ccLeads(50).concat(kept) }), FRI, { AMAN_DAILY_QUOTA: '30', AMAN_QUOTA_FROM: '2026-12-18' });
+  assert.equal(r.byReason.aman_d1, 25, 'five kept callbacks leave room for 25, not 30');
+  assert.equal(r.holding, 30, 'he ends the hand-over holding exactly the quota');
+});
+
+test('tick: with nothing carried over he gets the full 30', async () => {
+  const r = await ar.tick(stub({ leads: ccLeads(50) }), FRI, { AMAN_DAILY_QUOTA: '30', AMAN_QUOTA_FROM: '2026-12-18' });
+  assert.equal(r.byReason.aman_d1, 30);
+  assert.equal(r.holding, 30);
+});
+
+test('tick: a lead on its way back to the call centre does not eat the quota', async () => {
+  // twenty leftovers with no callback: they go back, so they must not reduce his 30
+  const leftovers = Array.from({ length: 20 }, (_, i) => L('old' + i, 'InHouse', '2026-12-16', { attempts: 1, dnp_attempts: 1 }));
+  const r = await ar.tick(stub({ leads: ccLeads(50).concat(leftovers) }), FRI, { AMAN_DAILY_QUOTA: '30', AMAN_QUOTA_FROM: '2026-12-18' });
+  assert.equal(r.byReason.aman_leftover, 20, 'the leftovers go back');
+  assert.equal(r.byReason.aman_d1, 30, 'and he still gets a full 30');
+  assert.equal(r.holding, 30);
+});
+
+test('tick: finishing early earns no top-up', async () => {
+  // he was given 30 this morning and has worked 22 away, so 8 are left in his hands
+  const held = Array.from({ length: 8 }, (_, i) => L('g' + i, 'InHouse', '2026-12-17'));
+  const given = Array.from({ length: 30 }, (_, i) => 'g' + i);
+  const r = await ar.tick(stub({ leads: ccLeads(50).concat(held), given }), FRI, { AMAN_DAILY_QUOTA: '30', AMAN_QUOTA_FROM: '2026-12-18' });
+  assert.equal(r.byReason.aman_d1, undefined, 'nothing more is handed over once the day\'s 30 are given');
+});
