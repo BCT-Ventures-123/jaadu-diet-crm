@@ -98,7 +98,9 @@
   }
 
   function refresh() {
-    return api('/api/cc/flow/lists').then(function (d) { STATE = d; render(); }).catch(function () { /* the other lists keep working */ });
+    // Which page this is, so an admin opening Aman's CRM sees Aman's lists and not the call centre's (cc_routes /flow/lists).
+    var side = /aman/i.test(location.pathname) ? 'aman' : /cc-crm/i.test(location.pathname) ? 'cc' : '';
+    return api('/api/cc/flow/lists' + (side ? '?team=' + side : '')).then(function (d) { STATE = d; render(); }).catch(function () { /* the other lists keep working */ });
   }
 
   // Record the moment the agent presses Call (the page's own dialler still places the call).

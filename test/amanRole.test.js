@@ -19,19 +19,21 @@ test('settings: on by default, quota 30, AMAN_ROLE=off switches it off', () => {
   assert.equal(ar.settings({ AMAN_DAILY_QUOTA: '20' }).quota, 20);
 });
 
-test('D-1 pick: only the call centre\'s open leads from yesterday, never called first, at most the quota', () => {
+test('quota pick: the call centre\'s open leads from the days before today, never called first, at most the quota', () => {
   const mk = (id, o = {}) => ({ id, team: 'CC', placed_at: at('2026-12-16T14:00:00'), attempts: 0, dnp_attempts: 0, spoke: false, today_attempts: 0, callback_at: null, ...o });
   const leads = [
-    mk('a', { attempts: 2, dnp_attempts: 2 }), mk('b'), mk('c', { placed_at: at('2026-12-15T14:00:00') }),    // c is two days old
+    mk('a', { attempts: 2, dnp_attempts: 2 }), mk('b'), mk('c', { placed_at: at('2026-12-15T14:00:00') }),    // c is two days old: in the window since 2026-12-18
     mk('d', { placed_at: at('2026-12-17T08:00:00') }), mk('e', { team: 'InHouse' }), mk('f', { spoke: true }),
     mk('g', { callback_at: at('2026-12-17T16:00:00') }), mk('h', { today_attempts: 1 }), mk('i', { placed_at: at('2026-12-16T09:00:00') }),
   ];
   const m = ar.pickD1({ leads, now: NOW, need: 30 });
-  assert.deepEqual(m.map(x => x.id), ['i', 'b', 'a']);                      // never called first (oldest first), then the one with tries
-  assert.deepEqual(ar.pickD1({ leads, now: NOW, need: 1 }).map(x => x.id), ['i']);
+  assert.deepEqual(m.map(x => x.id), ['c', 'i', 'b', 'a']);                 // never called first (oldest first), then the one with tries
+  assert.deepEqual(ar.pickD1({ leads, now: NOW, need: 1 }).map(x => x.id), ['c']);
   assert.equal(ar.pickD1({ leads, now: NOW, need: 0 }).length, 0);
   assert.ok(m.every(x => x.from === 'CC' && x.to === 'InHouse' && x.reason === 'aman_d1'));
-  assert.deepEqual(ar.pickD1({ leads, now: NOW, need: 30, isReview: (l) => l.id === 'b' }).map(x => x.id), ['i', 'a']);
+  assert.deepEqual(ar.pickD1({ leads, now: NOW, need: 30, isReview: (l) => l.id === 'b' }).map(x => x.id), ['c', 'i', 'a']);
+  // d is today's order and must never be taken, whatever the window
+  assert.ok(!ar.pickD1({ leads, now: NOW, need: 30, days: 9 }).some(x => x.id === 'd'));
 });
 
 test('leftover: Aman\'s older leads go back to the call centre, except today\'s hand-over and a callback still to come', () => {
@@ -139,4 +141,48 @@ test('guard: the sweep does not read loadLeads with its default 10-day window', 
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'lib', 'amanRole.js'), 'utf8');
   assert.ok(!/loadLeads\(db\)/.test(src), 'loadLeads(db) with no options only sees 10 days: older leads would never leave Aman');
   assert.ok(/loadLeads\(db, \{ days: sweepDays\(now, env\), limit: 10000 \}\)/.test(src), 'the sweep reads the whole callable window, with a limit to match');
+});
+// ---------------------------------------------------------------- his 30 come from yesterday AND the day before
+// Owner 2026-12-18: "kal aur parson ke" - the call centre's older open leads, never today's.
+test('quota pool: yesterday and the day before, never today', () => {
+  const now = at('2026-12-18T09:00:00');
+  const lead = (id, placed, extra) => ({ id, team: 'CC', placed_at: at(placed), attempts: 0, dnp_attempts: 0, spoke: false, callback_at: null, today_attempts: 0, ...(extra || {}) });
+  const leads = [
+    lead('today', '2026-12-18T08:00:00'),       // the call centre's live flow: never taken
+    lead('d1', '2026-12-17T20:00:00'),          // yesterday
+    lead('d2', '2026-12-16T11:00:00'),          // the day before
+    lead('d3', '2026-12-15T11:00:00'),          // older than the window
+    lead('spoke', '2026-12-17T11:00:00', { spoke: true }),
+    lead('cb', '2026-12-17T11:00:00', { callback_at: at('2026-12-18T15:00:00') }),
+    lead('calledToday', '2026-12-17T11:00:00', { today_attempts: 1 }),
+    { id: 'aman', team: 'InHouse', placed_at: at('2026-12-17T11:00:00'), attempts: 0, spoke: false, callback_at: null, today_attempts: 0 },
+  ];
+  const ids = (d) => ar.pickD1({ leads, now, need: 10, days: d }).map(m => m.id).sort();
+  assert.deepEqual(ids(2), ['d1', 'd2']);
+  assert.deepEqual(ids(1), ['d1']);             // the old behaviour is still reachable
+  assert.deepEqual(ids(3), ['d1', 'd2', 'd3']);
+  // and the quota is still a ceiling
+  assert.equal(ar.pickD1({ leads, now, need: 1, days: 2 }).length, 1);
+  assert.equal(ar.pickD1({ leads, now, need: 0, days: 2 }).length, 0);
+});
+
+test('settings: the quota window defaults to 2 days and is overridable', () => {
+  assert.equal(ar.settings({}).quotaDays, 2);
+  assert.equal(ar.settings({ AMAN_QUOTA_DAYS: '5' }).quotaDays, 5);
+  assert.equal(ar.settings({ AMAN_QUOTA_DAYS: '0' }).quotaDays, 1);      // never zero: that would give him nothing
+  assert.equal(ar.settings({}).quota, 30);
+});
+
+test("guard: Aman's page shows only his own fast-flow work", () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const db = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ccFlowDb.js'), 'utf8');
+  assert.ok(/const amanOnly = require\('\.\/amanRole'\)\.settings\(env\)\.on && team === 'aman';/.test(db),
+    "his page must not show the call centre's backlog while the new role is on");
+  assert.ok(/if \(amanOnly && ownerOf\(row\.assigned_to\) !== 'aman'\) continue;/.test(db),
+    'the filter has to run before the row is placed in a list');
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'cc_routes.js'), 'utf8');
+  assert.ok(/asked === 'cc' \|\| asked === 'aman' \? asked : null/.test(routes),
+    'the ?team= hint may only narrow an admin view, never widen an agent one');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'flow-ui.js'), 'utf8');
+  assert.ok(/\?team=' \+ side/.test(ui), 'the page has to say which side it is');
 });

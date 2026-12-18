@@ -278,7 +278,12 @@ module.exports = function mountCcRoutes(app, deps) {
   }
   app.get('/api/cc/flow/lists', async (req, res) => {
     try {
-      const team = req.agent.role === 'agent' ? 'cc' : req.agent.role === 'aman' ? 'aman' : null;     // Call now shows the viewer's own new orders
+      // Call now shows the viewer's own new orders. An agent and Aman are pinned to their own team by their role; an
+      // admin sees everything unless the page says which side it is (?team=), so Aman's page stays Aman's even when the
+      // person opening it is an admin (owner 2026-12-18: he was seeing the call centre's 97 live orders on his own page).
+      // The hint can only narrow the view, never widen it.
+      const asked = String(req.query.team || '').trim().toLowerCase();
+      const team = req.agent.role === 'agent' ? 'cc' : req.agent.role === 'aman' ? 'aman' : (asked === 'cc' || asked === 'aman' ? asked : null);
       const out = await flowDb.lists(db, new Date(), process.env, team);
       res.json({ ...out, live: await shapeFlowRows(out.live), backlog: await shapeFlowRows(out.backlog) });
     } catch (err) { sendError(res, err); }
