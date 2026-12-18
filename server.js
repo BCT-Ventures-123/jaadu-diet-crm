@@ -718,7 +718,8 @@ app.post('/webhook/shopify/order-created', async (req, res) => {
     // Normally risky, repeat and duplicate orders go to Aman. On a day Aman is on leave the owner's rule (100 percent to the team that is working) wins, so they go to the call centre.
     // With Aman's new role (lib/amanRole.js) nothing is forced to him any more: risky, repeat and duplicate orders go where the routing says (the call centre).
     // With Aman's new role (lib/amanRole.js, owner 2026-12-17) only duplicate orders still go to Aman (he reviews them, they are not part of his 30); risky and repeat orders go where the routing says (the call centre).
-    const forceInHouse = require('./lib/amanRole').settings().on ? !!dupResult?.is_duplicate : (!routing.leave && ((riskResult?.score || 0) >= 40 || !!priorOrder || !!dupResult?.is_duplicate));
+    // On Aman's own day off (Sunday) a duplicate goes to the call centre, so it does not wait for Monday (owner 2026-12-18).
+    const forceInHouse = require('./lib/amanRole').settings().on ? (!!dupResult?.is_duplicate && routing.leave !== 'aman') : (!routing.leave && ((riskResult?.score || 0) >= 40 || !!priorOrder || !!dupResult?.is_duplicate));
 
     const inserted = await dbOne(`
       INSERT INTO orders_master (
