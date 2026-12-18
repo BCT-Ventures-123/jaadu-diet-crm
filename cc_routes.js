@@ -1307,6 +1307,23 @@ module.exports = function mountCcRoutes(app, deps) {
       });
     } catch (err) { sendError(res, err); }
   });
+  // The DAY REPORT (owner 2026-12-17): one India day, fresh leads and backlog counted apart (lib/dayReport.js). ?date=YYYY-MM-DD, default today. Admin and Aman only.
+  app.get('/api/cc/day-report', inHouseOnly, async (req, res) => {
+    try {
+      const re = /^\d{4}-\d{2}-\d{2}$/, date = re.test(req.query.date || '') ? req.query.date : istToday();
+      const dayStart = new Date(date + 'T00:00:00+05:30');
+      if (isNaN(dayStart)) throw new HttpError(400, 'Invalid date');
+      const range = { start: new Date(dayStart.getTime() - 45 * 864e5), end: new Date(dayStart.getTime() + 864e5) };
+      const rows = await fetchCohortRows(range, null, null);
+      const touches = await loadTouches(rows.map(o => o.id));
+      // when a caller pressed Call: the 3 minute promise is judged from this, not from when the result was saved
+      const dials = new Map();
+      try {
+        for (const d of await db(`SELECT order_id, dialled_at FROM cc_flow_dials WHERE order_id = ANY($1)`, [rows.map(o => o.id)])) { if (!dials.has(d.order_id)) dials.set(d.order_id, []); dials.get(d.order_id).push(d.dialled_at); }
+      } catch (e) { console.error('[DayReport] no dial log, using saved results only:', e.message); }
+      res.json(require('./lib/dayReport').build(rows, touches, { date, now: new Date(), dials }));
+    } catch (err) { sendError(res, err); }
+  });
   // ===================== AUTOPILOT: presence signal and live status =====================
   let apTables = false;
   const apEnsure = async () => { if (!apTables) { await autopilotDb.ensureTables(db); apTables = true; } };
