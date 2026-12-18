@@ -105,4 +105,38 @@ test('call centre lists: with the new role they include repeat customers but nev
   const on = await grab({}), off = await grab({ AMAN_ROLE: 'off' });
   assert.ok(/is_duplicate/.test(on) && !/is_repeat_customer/.test(on) && !/p\.customer_phone = o\.customer_phone/.test(on));
   assert.ok(/is_duplicate/.test(off) && /is_repeat_customer/.test(off) && /p\.customer_phone = o\.customer_phone/.test(off));
+});// ---------------------------------------------------------------- the sweep must see every lead he holds
+// Owner 2026-12-18: he was holding far more than 30. His page lists open leads back to CALLING_STARTED_ON,
+// but the sweep read only the last 10 days, so everything older was invisible to it and stayed with him.
+test('sweepDays: covers every callable day, not just the last 10', () => {
+  const on = (iso) => new Date(iso + '+05:30');
+  // 54 callable days on 2026-12-18 with calling started 2026-10-26
+  assert.equal(ar.sweepDays(on('2026-12-18T10:00:00'), { CALLING_STARTED_ON: '2026-10-26' }), 55);
+  // never narrower than the old default, however new the start date
+  assert.equal(ar.sweepDays(on('2026-10-26T10:00:00'), { CALLING_STARTED_ON: '2026-10-26' }), 10);
+  assert.equal(ar.sweepDays(on('2026-10-28T10:00:00'), { CALLING_STARTED_ON: '2026-10-26' }), 10);
+  // a junk or missing value must not produce NaN and silently load nothing
+  assert.equal(ar.sweepDays(on('2026-12-18T10:00:00'), { CALLING_STARTED_ON: 'not-a-date' }), 55);
+  assert.ok(ar.sweepDays(on('2026-12-18T10:00:00'), {}) >= 10);
+  // and it is capped, so a very old start date cannot ask for an unbounded scan
+  assert.equal(ar.sweepDays(on('2060-01-01T10:00:00'), { CALLING_STARTED_ON: '2026-10-26' }), 3650);
+});
+
+test('leftoverMoves: an old lead goes back even when it is far older than the sweep default', () => {
+  const now = new Date('2026-12-18T10:00:00+05:30');
+  const leads = [
+    { id: 'old', team: 'InHouse', placed_at: new Date('2026-10-27T10:00:00+05:30') },   // 52 days old
+    { id: 'd1', team: 'InHouse', placed_at: new Date('2026-12-17T10:00:00+05:30') },
+    { id: 'today', team: 'InHouse', placed_at: new Date('2026-12-18T09:00:00+05:30') },
+    { id: 'cb', team: 'InHouse', placed_at: new Date('2026-11-01T10:00:00+05:30'), callback_at: new Date('2026-12-18T18:00:00+05:30') },
+    { id: 'cc', team: 'CC', placed_at: new Date('2026-10-27T10:00:00+05:30') },
+  ];
+  const ids = ar.leftoverMoves({ leads, now, keep: new Set(['d1']) }).map(m => m.id);
+  assert.deepEqual(ids.sort(), ['old']);      // today's stays, the kept 30 stays, a promised callback stays, CC's is not his
+});
+
+test('guard: the sweep does not read loadLeads with its default 10-day window', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'lib', 'amanRole.js'), 'utf8');
+  assert.ok(!/loadLeads\(db\)/.test(src), 'loadLeads(db) with no options only sees 10 days: older leads would never leave Aman');
+  assert.ok(/loadLeads\(db, \{ days: sweepDays\(now, env\), limit: 10000 \}\)/.test(src), 'the sweep reads the whole callable window, with a limit to match');
 });
