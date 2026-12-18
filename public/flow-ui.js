@@ -52,10 +52,10 @@
     return true;
   }
 
-  var WHY = { two_calls_done: 'Two calls done', older_order: 'From an earlier day', after_close: 'Day sweep (closing time)' };
+  var WHY = { calls_done: 'All calls done', older_order: 'Older than 24 hours', other_team: 'Left from an earlier day', after_close: 'Day sweep (closing time)' };
   function phone(d) { return '<a href="tel:' + esc(d.customer_phone) + '"' + (window.CC_DIALER ? ' data-call="' + esc(d.id) + '"' : '') + ' data-flow-order="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a>'; }
   function common(d) {
-    return '<td>' + esc(fmt(d.order_at || d.created_at)) + '</td><td><div class="order-id">' + esc(d.order_name || '') + '</div><div class="sub-text">' + esc(d.payment_method || '') + '</div></td>' +
+    return '<td>' + esc(fmt(d.order_at || d.created_at)) + '</td><td><div class="order-id">' + esc(d.order_name || '') + '</div><div class="sub-text">' + esc(d.payment_method || '') + (d.is_duplicate ? ' · duplicate order' : '') + '</div></td>' +
       '<td>' + esc(d.customer_name || '—') + (d.lead_locked_by && d.lead_locked_by !== 'WHATSAPP' ? '<div class="fw-lock">' + esc(d.lead_locked_by) + ' is on it</div>' : '') + '</td><td>' + phone(d) + '</td>';
   }
   function tail(d) { return '<td>' + (window.CRMX ? CRMX.buttons(d) : '') + '</td>'; }
@@ -71,14 +71,14 @@
     var b = STATE.banner ? '<div class="fw-banner">' + esc(STATE.banner.text) + '</div>' : '';
     $('flowBanner').innerHTML = b; $('flowBanner2').innerHTML = b;
     var s = STATE.steps;
-    $('flowSteps').textContent = 'Every new order: WhatsApp at once, call 1 at ' + s.call1_min + ' min, second WhatsApp at ' + s.wa2_min + ' min, call 2 at ' + s.call2_min + ' min. Still open after call 2: it moves to the Call centre backlog.' + (STATE.callbacks_waiting ? ' ' + STATE.callbacks_waiting + ' order(s) wait for their callback time.' : '');
+    $('flowSteps').textContent = 'Every new order: WhatsApp at once, call 1 at ' + s.call1_min + ' min, second WhatsApp at ' + s.wa2_min + ' min, call 2 at ' + s.call2_min + ' min, call 3 about 2 hours later, call 4 in the evening. An order stays here for 24 hours, then moves to the backlog.' + (STATE.later_waiting ? ' ' + STATE.later_waiting + ' order(s) wait for their next call.' : '') + (STATE.callbacks_waiting ? ' ' + STATE.callbacks_waiting + ' order(s) wait for their callback time.' : '');
     $('flowNowInfo').textContent = STATE.live.length + ' new order(s) to call · ' + new Date().toLocaleTimeString();
     $('flowNowBody').innerHTML = STATE.live.length ? STATE.live.map(function (d) {
       var f = d.flow, due = new Date(f.due).getTime();
       return '<tr>' + common(d) + '<td><span class="fw-step">Call ' + f.step + '</span><div class="sub-text">due ' + hm(f.due) + '</div></td>' +
         '<td><span class="fw-cd" data-due="' + due + '">…</span><div class="sub-text">order ' + hm(f.t0) + '</div></td><td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
     }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Call now is clear</div>' + (STATE.backlog.length ? 'Work the Call centre backlog now (' + STATE.backlog.length + ' waiting). New orders appear here the moment they arrive.' : 'New orders appear here the moment they arrive.') + '</div></td></tr>';
-    $('flowBackInfo').textContent = STATE.backlog.length + ' open order(s) · after 2 calls, from an earlier day, or left at 6:30 PM · ' + new Date().toLocaleTimeString();
+    $('flowBackInfo').textContent = STATE.backlog.length + ' open order(s) · all calls done, older than 24 hours, or left at closing time · newest first · ' + new Date().toLocaleTimeString();
     $('flowBackBody').innerHTML = STATE.backlog.length ? STATE.backlog.map(function (d) {
       return '<tr>' + common(d) + '<td><span class="fw-why">' + esc(WHY[d.flow.reason] || d.flow.reason) + '</span></td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' : '—') + '</td>' +
         '<td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
