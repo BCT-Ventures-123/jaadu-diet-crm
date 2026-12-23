@@ -9,3 +9,6 @@ credentials/
 # Report exports downloaded from the admin pages
 fast-flow-timeline_*.csv
 fast-flow-report*_*.csv
+
+# Connection string for the old Railway database, used only during the migration
+.railway-url
