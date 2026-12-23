@@ -153,7 +153,7 @@ Point an A record for your hostname at the static IP from step 1, TTL 300 while
 migrating.
 
 ```bash
-sudo sed -i 's/crm\.example\.com/crm.yourdomain.com/' /etc/caddy/Caddyfile
+sudo sed -i 's/crm\.example\.com/crm.jaadudiet.com/' /etc/caddy/Caddyfile
 sudo cp /opt/jaadu-diet-crm/deploy/Caddyfile /etc/caddy/Caddyfile   # if not already
 sudo systemctl reload caddy
 ```
@@ -161,7 +161,7 @@ sudo systemctl reload caddy
 Caddy obtains the certificate on first request. Confirm before going further:
 
 ```bash
-curl -I https://crm.yourdomain.com/health
+curl -I https://crm.jaadudiet.com/health
 ```
 
 A 200 means TLS works. Nothing is live yet — no vendor is sending here.
@@ -236,10 +236,10 @@ and receiving throughout.
 
 | Where | Set to |
 |---|---|
-| Shopify admin → Notifications | `https://crm.yourdomain.com/webhook/shopify/order-created` |
-| Razorpay dashboard → Webhooks | `https://crm.yourdomain.com/webhook/razorpay` |
-| Shiprocket → webhook settings | `https://crm.yourdomain.com/webhook/courier/status` |
-| WhatsApp bridge config | `https://crm.yourdomain.com/api/wa/result` and `/api/wa/health` |
+| Shopify admin → Notifications | `https://crm.jaadudiet.com/webhook/shopify/order-created` |
+| Razorpay dashboard → Webhooks | `https://crm.jaadudiet.com/webhook/razorpay` |
+| Shiprocket → webhook settings | `https://crm.jaadudiet.com/webhook/courier/status` |
+| WhatsApp bridge config | `https://crm.jaadudiet.com/api/wa/result` and `/api/wa/health` |
 
 Watch each one land:
 
@@ -274,7 +274,7 @@ gcloud storage ls "$BUCKET" | tail -5
 
 ### Worth setting up once
 
-An uptime check on `https://crm.yourdomain.com/health` with an alert **to a phone, not an
+An uptime check on `https://crm.jaadudiet.com/health` with an alert **to a phone, not an
 inbox**. On Railway the platform noticed when things died. Here nothing does unless you
 build it.
 

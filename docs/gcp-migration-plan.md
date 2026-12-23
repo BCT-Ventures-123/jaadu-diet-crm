@@ -53,7 +53,7 @@ A single VM in **asia-south1 (Mumbai)** — closest region to the customers, the
 and the call centre.
 
 ```
-                    crm.<yourdomain>
+                    crm.jaadudiet.com
                            │  (A record → static IP)
                     ┌──────▼─────────────────────────────┐
                     │  Compute Engine VM (asia-south1)   │
@@ -351,7 +351,7 @@ Infrastructure, in order:
 - Create the VM (e2-medium, asia-south1), reserve and attach a static IP
 - Node 22 + PostgreSQL on the box; `engines` field in `package.json` to pin the version
 - systemd units for `server.js` and `cron_jobs.js`, both restart-on-failure
-- Caddyfile for `crm.<domain>` → `localhost:3000`
+- Caddyfile for `crm.jaadudiet.com` → `localhost:3000`
 - Firewall: 80 and 443 open, SSH via IAP only
 - **Backups: nightly `pg_dump` to Cloud Storage, disk snapshot schedule** — section 3b
 - A deploy script (pull, `npm ci`, `migrate.js --apply`, restart both units)
