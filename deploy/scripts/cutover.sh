@@ -106,6 +106,12 @@ else
   [[ "$C2" == "GO" ]] || die "Aborted. Nothing is live yet; Railway is untouched."
 fi
 
+# pg_restore leaves the planner with no statistics of its own. Autovacuum does
+# catch up, but not before the call centre opens, so do it explicitly.
+log "ANALYZE (pg_restore does not do this)"
+sudo -u "$APP_USER" psql -d "$DB" -qc "ANALYZE"
+echo "    done"
+
 log "Migrations"
 sudo -u "$APP_USER" env HOME="$APP_DIR" NODE_ENV=production \
   DATABASE_URL="postgres:///$DB?host=/var/run/postgresql" \

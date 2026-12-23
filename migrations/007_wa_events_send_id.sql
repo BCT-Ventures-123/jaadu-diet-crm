@@ -1,0 +1,18 @@
+-- WhatsApp hour-curve: index wa_events(send_id)
+--
+-- lib/waBridge.js learns the best sending hour with a correlated EXISTS over
+-- wa_events, matched on send_id. There was no index on that column, so every
+-- /api/wa/queue poll scanned the whole table once per candidate message.
+--
+-- Found on the Google Cloud VM on 2026-12-23: /api/wa/queue took over 20
+-- seconds and timed out, with polls piling up on top of each other. Railway
+-- survived it at ~280 ms only because its page cache was warm; the query plan
+-- was just as bad there, so this is a latent problem on both, not a migration
+-- artefact.
+--
+-- With this index the same query runs in ~230 ms on the VM.
+--
+-- CONCURRENTLY is deliberately NOT used: migrate.js wraps each migration in a
+-- transaction, and CREATE INDEX CONCURRENTLY cannot run inside one. The table
+-- is ~100k rows, so the brief lock is a fraction of a second.
+CREATE INDEX IF NOT EXISTS wa_events_send_id_idx ON wa_events (send_id);
