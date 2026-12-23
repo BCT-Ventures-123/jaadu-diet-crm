@@ -30,8 +30,10 @@ MODE="${1:---check}"
 [[ -f "$RAILWAY_URL_FILE" ]] || die "No $RAILWAY_URL_FILE"
 RAILWAY=$(cat "$RAILWAY_URL_FILE")
 
-counts() {  # $1 = psql target
-  psql "$1" -tAF, -c "
+counts() {  # $1 = psql target. Runs psql as the app user itself: a shell
+            # function cannot be handed to `sudo -u`, which is how the first
+            # pre-flight run failed with "counts: command not found".
+  sudo -u "$APP_USER" psql "$1" -tAF, -c "
     SELECT 'orders_master', COUNT(*) FROM orders_master
     UNION ALL SELECT 'order_status_events', COUNT(*) FROM order_status_events
     UNION ALL SELECT 'lead_call_log', COUNT(*) FROM lead_call_log
@@ -57,7 +59,7 @@ echo "    systemd units present"
 
 if [[ "$MODE" == "--check" ]]; then
   log "Row counts on Railway right now"
-  sudo -u "$APP_USER" counts "$RAILWAY" | sed 's/^/    /'
+  counts "$RAILWAY" | sed 's/^/    /'
   log "Nothing was changed. Re-run with --go when the Railway worker is stopped."
   exit 0
 fi
@@ -77,7 +79,7 @@ SIZE=$(stat -c %s "$DUMP")
 echo "    $(numfmt --to=iec "$SIZE")"
 
 log "Row counts on Railway at dump time"
-sudo -u "$APP_USER" counts "$RAILWAY" > /var/tmp/cutover-railway-counts.txt
+counts "$RAILWAY" > /var/tmp/cutover-railway-counts.txt
 sed 's/^/    /' /var/tmp/cutover-railway-counts.txt
 
 # ------------------------------------------------------------------ restore
@@ -90,7 +92,7 @@ sudo -u "$APP_USER" createdb "$DB"
 sudo -u "$APP_USER" pg_restore --no-owner --no-acl -d "$DB" "$DUMP" 2>&1 | tail -3 || true
 
 log "Row counts here"
-sudo -u "$APP_USER" counts "postgres:///$DB?host=/var/run/postgresql" > /var/tmp/cutover-local-counts.txt
+counts "postgres:///$DB?host=/var/run/postgresql" > /var/tmp/cutover-local-counts.txt
 sed 's/^/    /' /var/tmp/cutover-local-counts.txt
 
 if diff -q /var/tmp/cutover-railway-counts.txt /var/tmp/cutover-local-counts.txt >/dev/null; then
