@@ -102,8 +102,10 @@ log "Giving $APP_USER ownership of $APP_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
 # npm needs a writable HOME for its cache; the app user's home IS the app dir.
+# --prefix, not a bare `npm ci`: this script may be invoked from anywhere, and
+# npm resolves package-lock.json from the working directory, not from the script.
 log "Installing production dependencies"
-sudo -u "$APP_USER" env HOME="$APP_DIR" npm ci --omit=dev --no-audit --no-fund
+sudo -u "$APP_USER" env HOME="$APP_DIR" npm --prefix "$APP_DIR" ci --omit=dev --no-audit --no-fund
 test -d "$APP_DIR/node_modules" || { echo "npm ci produced no node_modules" >&2; exit 1; }
 
 # ---------------------------------------------------------------- Caddy

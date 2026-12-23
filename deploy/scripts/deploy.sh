@@ -37,7 +37,9 @@ else
 fi
 
 log "Dependencies"
-sudo -u "$APP_USER" npm ci --omit=dev --silent
+# env HOME: npm needs a writable cache dir, and sudo -u does not set it.
+# --prefix: npm resolves package-lock.json from the working directory.
+sudo -u "$APP_USER" env HOME="$APP_DIR" npm --prefix "$APP_DIR" ci --omit=dev --no-audit --no-fund --silent
 
 # Migrations run BEFORE the restart: new code must never meet an old schema.
 # migrate.js wraps each migration in its own transaction, so a failure here
