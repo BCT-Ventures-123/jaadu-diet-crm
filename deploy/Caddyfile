@@ -8,11 +8,10 @@ crm.jaadudiet.com {
 	# The CRM listens on localhost only; Caddy is the single public door.
 	reverse_proxy 127.0.0.1:3000
 
-	# Shopify, Razorpay and the courier all POST here. Give their webhooks room:
-	# a slow Postgres write must not become a 504 that the vendor retries blindly.
-	timeouts {
-		read_body 30s
-	}
+	# No timeouts block here: in Caddy v2 `timeouts` is a global server option, not
+	# a site directive, and the defaults already suit us - no read-body limit, so a
+	# slow Postgres write on a Shopify or Razorpay webhook cannot become a 504 that
+	# the vendor then retries blindly.
 
 	encode gzip
 
