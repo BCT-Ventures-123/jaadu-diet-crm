@@ -90,10 +90,21 @@ fi
 if [[ ! -d "$APP_DIR/.git" ]]; then
   log "Cloning the repo into $APP_DIR"
   git clone --depth 50 "$REPO" "$APP_DIR"
-  chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 else
   log "Repo already at $APP_DIR"
 fi
+
+# Always, not just after a fresh clone. README section 2 has you clone as root
+# before running this script, which skipped the branch above and left the whole
+# tree root-owned - so `npm ci` as the app user silently installed nothing and
+# the units would have started against an empty node_modules.
+log "Giving $APP_USER ownership of $APP_DIR"
+chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+
+# npm needs a writable HOME for its cache; the app user's home IS the app dir.
+log "Installing production dependencies"
+sudo -u "$APP_USER" env HOME="$APP_DIR" npm ci --omit=dev --no-audit --no-fund
+test -d "$APP_DIR/node_modules" || { echo "npm ci produced no node_modules" >&2; exit 1; }
 
 # ---------------------------------------------------------------- Caddy
 if ! command -v caddy >/dev/null 2>&1; then
