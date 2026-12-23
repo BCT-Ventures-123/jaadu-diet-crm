@@ -41,9 +41,11 @@ psql -d "$SCRATCH_DB" -tAc \
   "SELECT MAX(COALESCE(shopify_created_at, created_at)) FROM orders_master;"
 
 log "Migrations recorded"
+# The column is `name`, not `filename` (see migrate.js). Getting this wrong made
+# a healthy restore report "no schema_migrations table - check the restore".
 psql -d "$SCRATCH_DB" -tAc \
-  "SELECT COUNT(*) || ' applied, newest: ' || MAX(filename) FROM schema_migrations;" \
-  2>/dev/null || echo "    (no schema_migrations table - check the restore)"
+  "SELECT COUNT(*) || ' applied, newest: ' || MAX(name) FROM schema_migrations;" \
+  2>/dev/null || echo "    (could not read schema_migrations - check the restore)"
 
 cat <<NOTE
 
