@@ -108,11 +108,16 @@ fi
 install -d -o caddy -g caddy /var/log/caddy
 
 # ---------------------------------------------------------------- firewall
-log "Firewall: 80 and 443 only"
+log "Firewall: 80, 443, and SSH from IAP only"
 ufw allow 80/tcp  >/dev/null
 ufw allow 443/tcp >/dev/null
-# Deliberately no SSH rule: reach the box with `gcloud compute ssh --tunnel-through-iap`,
-# which needs no open port. Add `ufw allow 22/tcp` only if you cannot use IAP.
+# SSH must stay reachable or this script locks you out of your own machine.
+# IAP tunnels still arrive on port 22 - they come from Google's range, not from
+# the client - so "no SSH rule at all" is NOT the same as "SSH over IAP". Allow
+# the IAP range and nothing else; the wider internet still cannot reach port 22.
+ufw allow from 35.235.240.0/20 to any port 22 proto tcp >/dev/null
+# If you cannot use IAP, open 22 to your own address instead, never to 0.0.0.0/0:
+#   ufw allow from <your.ip.here> to any port 22 proto tcp
 ufw --force enable >/dev/null
 ufw status verbose
 
