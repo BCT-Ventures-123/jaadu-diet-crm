@@ -1,0 +1,16 @@
+[Unit]
+Description=Jaadu Diet CRM - nightly database dump to Cloud Storage
+Documentation=file:///opt/jaadu-diet-crm/docs/gcp-migration-plan.md
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=jaadu
+Group=jaadu
+EnvironmentFile=/etc/jaadu/backup.env
+ExecStart=/opt/jaadu-diet-crm/deploy/scripts/backup.sh
+SyslogIdentifier=jaadu-backup
+
+# A failed backup must be loud. Without this it fails quietly for months.
+# `systemctl status jaadu-backup` and the uptime alert are the only witnesses.

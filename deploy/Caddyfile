@@ -1,0 +1,32 @@
+# Caddy gets and renews the Let's Encrypt certificate on its own: no certbot cron,
+# no expiry surprises. Replace the hostname, then `sudo systemctl reload caddy`.
+#
+#   /etc/caddy/Caddyfile
+
+crm.example.com {
+	# The CRM listens on localhost only; Caddy is the single public door.
+	reverse_proxy 127.0.0.1:3000
+
+	# Shopify, Razorpay and the courier all POST here. Give their webhooks room:
+	# a slow Postgres write must not become a 504 that the vendor retries blindly.
+	timeouts {
+		read_body 30s
+	}
+
+	encode gzip
+
+	log {
+		output file /var/log/caddy/crm.log {
+			roll_size 20mb
+			roll_keep 10
+		}
+	}
+
+	# Health check stays open; everything else is the app's own auth.
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+	}
+}

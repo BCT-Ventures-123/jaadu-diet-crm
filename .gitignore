@@ -5,3 +5,7 @@ credentials/
 *.log
 
 .localdb/
+
+# Report exports downloaded from the admin pages
+fast-flow-timeline_*.csv
+fast-flow-report*_*.csv

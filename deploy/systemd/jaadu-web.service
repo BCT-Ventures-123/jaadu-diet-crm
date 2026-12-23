@@ -1,0 +1,34 @@
+[Unit]
+Description=Jaadu Diet CRM - web (server.js)
+Documentation=https://github.com/BCT-Ventures-123/jaadu-diet-crm
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=jaadu
+Group=jaadu
+WorkingDirectory=/opt/jaadu-diet-crm
+EnvironmentFile=/opt/jaadu-diet-crm/.env
+ExecStart=/usr/bin/node server.js
+
+# Railway used restartPolicyType=ON_FAILURE with 10 retries; this is the same idea.
+Restart=on-failure
+RestartSec=5
+StartLimitBurst=10
+StartLimitIntervalSec=300
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=jaadu-web
+
+# The app writes nothing to disk, so it needs no write access anywhere.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=
+
+[Install]
+WantedBy=multi-user.target

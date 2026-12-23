@@ -1,0 +1,32 @@
+[Unit]
+Description=Jaadu Diet CRM - worker (cron_jobs.js, 16 schedules)
+Documentation=https://github.com/BCT-Ventures-123/jaadu-diet-crm
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=jaadu
+Group=jaadu
+WorkingDirectory=/opt/jaadu-diet-crm
+EnvironmentFile=/opt/jaadu-diet-crm/.env
+ExecStart=/usr/bin/node cron_jobs.js
+
+Restart=on-failure
+RestartSec=10
+StartLimitBurst=10
+StartLimitIntervalSec=300
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=jaadu-worker
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=
+
+[Install]
+WantedBy=multi-user.target

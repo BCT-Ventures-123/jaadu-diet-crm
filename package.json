@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Jaadu Diet (Arjuna Tea) Order Management & CRM System",
   "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.js",
     "cron": "node cron_jobs.js",
