@@ -19,7 +19,7 @@ const pc = (a, b) => (b ? (Math.round(a * 1000 / b) / 10) + '%' : '-');
 
 (async () => {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: require('../lib/pgSsl').sslFor() });
   const q = async (sql, p) => (await pool.query(sql, p)).rows;
   const window = `${TS} >= ($1::date)::timestamp AT TIME ZONE 'Asia/Kolkata' AND ${TS} < (($2::date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'`;
   console.log(`\n=== AUDIT  ${from} to ${to} (order date, IST) ===`);

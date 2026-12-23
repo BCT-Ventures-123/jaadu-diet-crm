@@ -1,4 +1,7 @@
 [Unit]
+# Rate limiting belongs in [Unit]: systemd ignores these keys in [Service].
+StartLimitBurst=10
+StartLimitIntervalSec=300
 Description=Jaadu Diet CRM - web (server.js)
 Documentation=https://github.com/BCT-Ventures-123/jaadu-diet-crm
 After=network-online.target postgresql.service
@@ -16,8 +19,6 @@ ExecStart=/usr/bin/node server.js
 # Railway used restartPolicyType=ON_FAILURE with 10 retries; this is the same idea.
 Restart=on-failure
 RestartSec=5
-StartLimitBurst=10
-StartLimitIntervalSec=300
 
 StandardOutput=journal
 StandardError=journal

@@ -15,7 +15,7 @@ const name = args.find(a => !a.startsWith('--'));
 (async () => {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
   if (!failed && !name) throw new Error('Pass --failed or an order name such as "#22974"');
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: require('../lib/pgSsl').sslFor() });
   const { rows } = failed
     ? await pool.query(`SELECT * FROM orders_master WHERE converted_to_prepaid AND COALESCE(shopify_prepaid_sync,'') <> 'synced' ORDER BY id`)
     : await pool.query(`SELECT * FROM orders_master WHERE order_name = $1 OR shopify_order_number::text = $1`, [name.replace(/^#/, '#')]);

@@ -11,7 +11,7 @@ const axios = require('axios');
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+  ssl: require('../lib/pgSsl').sslFor()
 });
 
 const apply = process.argv.includes('--apply');

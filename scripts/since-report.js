@@ -18,7 +18,7 @@ const pc = (a, b) => (b ? (Math.round(a * 1000 / b) / 10) + '%' : '-');
 
 (async () => {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: require('../lib/pgSsl').sslFor() });
   const window = `${TS} >= ($1::date)::timestamp AT TIME ZONE 'Asia/Kolkata' AND ${TS} < (($2::date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'`;
   const { rows } = await pool.query(`SELECT o.assigned_to team, o.confirmation_status status, COALESCE(o.order_status,'') order_status,
         COALESCE(o.dnc,FALSE) dnc, o.callback_at, COALESCE(o.is_duplicate,FALSE) dup, COALESCE(o.is_repeat_customer,FALSE) repeat,

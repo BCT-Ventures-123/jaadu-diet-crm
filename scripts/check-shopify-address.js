@@ -12,7 +12,7 @@ const { Pool } = require('pg');
   const store = process.env.SHOPIFY_STORE_DOMAIN, token = process.env.SHOPIFY_ACCESS_TOKEN, ver = process.env.SHOPIFY_API_VERSION || '2024-10';
   console.log('Settings: SHOPIFY_STORE_DOMAIN', store ? 'set' : 'MISSING', '| SHOPIFY_ACCESS_TOKEN', token ? 'set' : 'MISSING', '| API version', ver);
 
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: require('../lib/pgSsl').sslFor() });
   const o = (await pool.query(`SELECT id, order_name, shopify_order_id, shipping_address1, address_fixed, order_status, confirmation_status, shipped_at FROM orders_master WHERE order_name = $1 OR order_name = $2 LIMIT 1`, [name, name.startsWith('#') ? name.slice(1) : '#' + name])).rows[0];
   if (!o) { console.log('Order', name, 'not found in the CRM.'); await pool.end(); return; }
   console.log(`CRM: ${o.order_name} | shopify_order_id ${o.shopify_order_id || 'MISSING'} | status ${o.confirmation_status}/${o.order_status} | address fixed in CRM: ${o.address_fixed}`);

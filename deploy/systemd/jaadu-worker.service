@@ -1,4 +1,7 @@
 [Unit]
+# Rate limiting belongs in [Unit]: systemd ignores these keys in [Service].
+StartLimitBurst=10
+StartLimitIntervalSec=300
 Description=Jaadu Diet CRM - worker (cron_jobs.js, 16 schedules)
 Documentation=https://github.com/BCT-Ventures-123/jaadu-diet-crm
 After=network-online.target postgresql.service
@@ -15,8 +18,6 @@ ExecStart=/usr/bin/node cron_jobs.js
 
 Restart=on-failure
 RestartSec=10
-StartLimitBurst=10
-StartLimitIntervalSec=300
 
 StandardOutput=journal
 StandardError=journal
