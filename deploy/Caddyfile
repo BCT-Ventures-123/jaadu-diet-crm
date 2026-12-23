@@ -15,12 +15,12 @@ crm.jaadudiet.com {
 
 	encode gzip
 
-	log {
-		output file /var/log/caddy/crm.log {
-			roll_size 20mb
-			roll_keep 10
-		}
-	}
+	# No `log` block: Caddy writes access logs to stderr by default and systemd
+	# captures them in the journal, next to jaadu-web and jaadu-worker. A file
+	# under /var/log/caddy needs permissions the distro's hardened unit does not
+	# grant, and would need its own rotation. One place for logs is better:
+	#   journalctl -u caddy -f
+	#   journalctl -u caddy -f | grep webhook
 
 	# Health check stays open; everything else is the app's own auth.
 	header {

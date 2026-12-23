@@ -122,7 +122,6 @@ if ! command -v caddy >/dev/null 2>&1; then
   apt-get update -qq
   apt-get install -y -qq caddy
 fi
-install -d -o caddy -g caddy /var/log/caddy
 
 # ---------------------------------------------------------------- firewall
 log "Firewall: 80, 443, and SSH from IAP only"
