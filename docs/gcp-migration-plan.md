@@ -298,6 +298,32 @@ Railway, and only one of them is a Shopify webhook.
 | 4 | **WhatsApp bridge** service config | Poll `https://crm.jaadudiet.com` instead of Railway: it calls `/api/wa/queue`, `/api/wa/check`, `/api/wa/result`, `/api/wa/health` with the `x-wa-key` header | Still on Railway |
 | 5 | **Telephony / IVR provider** dashboard, flow `15918` | Key-press callback -> `https://crm.jaadudiet.com/ivr/keypress?key=<IVR_WEBHOOK_KEY>` | Still on Railway |
 
+### The WhatsApp bridge cannot be tested in parallel. At all.
+
+Tried on 2026-12-23 at 17:40 IST and it cost a real customer their confirmation.
+Recording it so nobody tries again.
+
+`WA_MODE=test` gates what the CRM will **offer**, so no wrong message is ever
+sent. That is only half of it. The bridge also **posts results back** - taps,
+delivery receipts, reads - for messages Railway sent earlier, and those go to
+whatever `CRM_BASE_URL` points at. The new CRM has never seen those `send_id`s,
+so it answers 404 and the result is dropped:
+
+```
+[bridge] INFO click {"send_id":"bec18d7c-...-s1","event":"clicked_confirm"}
+[bridge] WARN result dropped by CRM {"status":404,"event":"clicked_confirm"}
+```
+
+A customer pressed Confirm and, as far as Railway knows, nothing happened.
+
+There is no window where this is safe - not at 7 PM, not at midnight. Customers
+tap at all hours, and the bridge has a single URL. The only safe moment to point
+it here is **after** the cutover restore, when this database holds every
+`send_id` the bridge might report on.
+
+So: restore first, switch the bridge second. Never the other way round, and
+never "just for a few minutes to check".
+
 ### What is NOT a change, despite appearances
 
 **`ivr.jaadudiet.com` stays exactly as it is.** It resolves to 8.231.112.54,
