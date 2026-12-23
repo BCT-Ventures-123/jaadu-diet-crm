@@ -337,7 +337,21 @@ Answered: Railway costs $40–50/month; one person holds every vendor dashboard;
 Option B (Postgres on the VM) is chosen; the database is 394 MB, so the disk is
 50 GB `pd-balanced` and the cutover freeze is about 15 minutes.
 
-**One thing left: which domain, and confirmation you hold DNS for it.**
+**Nothing is blocking the build.** Domain, TLS, VM and database are all in place.
+
+Settled since this was written:
+
+- The domain is **crm.jaadudiet.com**, A record to the static IP **8.234.75.81**,
+  with a Let's Encrypt certificate that renews itself.
+- Railway runs **PostgreSQL 18.6**, so the VM runs **18.7**. A dump only restores
+  forward, which also rules out the shared Cloud SQL instance **bct-db** (15) -
+  it was otherwise tempting, since it already has managed backups and PITR.
+- The app is running on the VM and  answers 200 over HTTPS.
+- Both units carry a **pre-cutover safe mode** drop-in forcing  and
+  , so nothing here can message or call a customer before cutover.
+  Deleting those two files is a required step on the night.
+
+What is left is the data: a practice restore, then the real one.
 
 Everything else can be built without it. The domain is only needed at step 5 of the
 cutover, when the certificate is issued.

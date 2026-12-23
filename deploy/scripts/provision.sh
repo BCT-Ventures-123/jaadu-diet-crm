@@ -15,7 +15,7 @@ set -euo pipefail
 APP_USER=jaadu
 APP_DIR=/opt/jaadu-diet-crm
 REPO=https://github.com/BCT-Ventures-123/jaadu-diet-crm.git
-PG_VERSION=16
+PG_VERSION=18
 DB_NAME=jaadu
 DB_USER=jaadu
 
@@ -32,7 +32,12 @@ apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg git ufw debian-keyring debian-archive-keyring apt-transport-https
 
 # ---------------------------------------------------------------- Node 22
-# Why pinned: axios is ESM-only. On Node 20.18 a plain require() of it fails
+# PostgreSQL version note: this MUST be >= the version of the database we restore
+# from. Railway runs 18.6, and pg_dump output only moves forward - a dump from 18
+# cannot be restored into 16 or 15. That also rules out the existing shared
+# Cloud SQL instance bct-db, which is on 15.
+#
+# Why Node is pinned: axios is ESM-only. On Node 20.18 a plain require() of it fails
 # without --experimental-require-module; from 20.19 require(esm) is on by default.
 # Railway only worked because Nixpacks happened to install something new enough.
 # That was luck. Node 22 LTS makes it a decision.
@@ -57,6 +62,14 @@ http://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CO
   apt-get install -y -qq "postgresql-$PG_VERSION"
 else
   log "PostgreSQL already present: $(psql --version)"
+fi
+
+# Debian's postgresql-NN package only creates a cluster when none exists for that
+# version, and on a box that already had another major version it may create none
+# at all. Make sure ours is there before anything tries to use it.
+if ! pg_lsclusters -h 2>/dev/null | awk '{print $1}' | grep -qx "$PG_VERSION"; then
+  log "Creating the PostgreSQL $PG_VERSION cluster"
+  pg_createcluster "$PG_VERSION" main --start -- --locale=C.UTF-8 --encoding=UTF8
 fi
 
 log "Tuning PostgreSQL for a 4 GB box"
