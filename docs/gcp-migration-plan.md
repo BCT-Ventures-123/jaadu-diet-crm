@@ -285,6 +285,49 @@ is confirmed switched.
 
 ---
 
+## 5a. Every place a change is needed
+
+Found by testing on the shadow box, not by reading. Five integrations point at
+Railway, and only one of them is a Shopify webhook.
+
+| # | Where | What to change | Status |
+|---|---|---|---|
+| 1 | **Shopify** admin -> Settings -> Notifications -> Webhooks | Order creation -> `https://crm.jaadudiet.com/webhook/shopify/order-created` | **Done.** A second subscription is live and ingesting. At cutover, delete the Railway one. |
+| 2 | **Razorpay** dashboard -> Webhooks | -> `https://crm.jaadudiet.com/webhook/razorpay` | Still on Railway |
+| 3 | **Shiprocket** -> webhook settings | -> `https://crm.jaadudiet.com/webhook/courier/status` | Still on Railway |
+| 4 | **WhatsApp bridge** service config | Poll `https://crm.jaadudiet.com` instead of Railway: it calls `/api/wa/queue`, `/api/wa/check`, `/api/wa/result`, `/api/wa/health` with the `x-wa-key` header | Still on Railway |
+| 5 | **Telephony / IVR provider** dashboard, flow `15918` | Key-press callback -> `https://crm.jaadudiet.com/ivr/keypress?key=<IVR_WEBHOOK_KEY>` | Still on Railway |
+
+### What is NOT a change, despite appearances
+
+**`ivr.jaadudiet.com` stays exactly as it is.** It resolves to 8.231.112.54,
+which is `bct-app-server`, the *legacy* IVR receiver - not Railway and not the
+CRM. `IVR_FORWARD_URL` is outbound only: when the CRM receives a key press for a
+call it did not place, it forwards it there so the old campaign keeps working.
+Re-pointing it would break that, not help.
+
+**DNS needs nothing further.** `crm.jaadudiet.com` is already an A record to
+8.234.75.81 with a working certificate.
+
+**9ance needs no URL change** - the CRM polls it, not the other way round.
+
+### Environment changes on the VM at cutover
+
+Deleting `/etc/jaadu/override.env` restores all four in one step, which is why
+`cutover.sh` does it rather than leaving it to memory:
+
+| Variable | Shadow value | After cutover |
+|---|---|---|
+| `WA_MODE` | `test` | `on` (from .env) |
+| `IVR_MODE` | `off` | `on` (from .env) |
+| `GOOGLE_SHEET_ID` | blank | the real sheet |
+| `SHOPIFY_ACCESS_TOKEN` | blank | the real token |
+
+Optional, decided separately: **delete `NINEANCE_JWT`** from `.env` so the
+email/password login takes effect and Call logs stops showing only Surbhi.
+
+---
+
 ## 6. Cutover
 
 The call-centre flow runs 08:57–18:30 IST, so the database freeze must sit outside it.
