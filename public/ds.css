@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap');
 /* Jaadu Diet CRM design system: the highway signboard.
    Light ground for bright offices and phones in sun, signboard green for the shell and the main action, yellow only for caution,
    red only for cancel and failure. Five type sizes (12, 14, 16, 20, 28 px). Loaded last so it wins over each page's own variables. */
@@ -182,3 +183,40 @@ tbody tr:hover td { background: var(--ds-surface-2); }
   .table-wrap td[data-label="Phone"] a { display: inline-flex; align-items: center; min-height: 36px; font-size: 1rem; }
   .fs, #funnelMount { margin: 8px 20px 0; }
 }
+/* ---------- operations-console theme (owner 2026-12-25): slate canvas, white cards, dark side rail, emerald for healthy ---------- */
+:root {
+  --ds-bg: #f1f5f9; --ds-surface: #ffffff; --ds-surface-2: #e9eef5; --ds-surface-3: #dbe3ec;
+  --ds-border: #e2e8f0; --ds-border-strong: #cbd5e1;
+  --ds-text: #0f172a; --ds-muted: #475569; --ds-faint: #64748b;
+  --ds-brand: #047857; --ds-brand-strong: #065f46; --ds-brand-tint: #d1fae5;
+  --ds-warn: #f59e0b; --ds-warn-ink: #92400e; --ds-warn-tint: #fef3c7;
+  --ds-danger: #be123c; --ds-danger-tint: #ffe4e6;
+  --ds-radius: 14px;
+  --ds-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 14px rgba(15, 23, 42, .05);
+  --ds-head: 'Plus Jakarta Sans', 'Inter', 'Nirmala UI', system-ui, sans-serif;
+  --ds-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+body { font-family: 'Inter', 'Nirmala UI', system-ui, -apple-system, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; }
+h1, h2, h3, .header-title, .ds-nav-brand { font-family: var(--ds-head); letter-spacing: -.01em; }
+.order-id, code, pre { font-family: var(--ds-mono); }
+.header { position: sticky !important; top: 0; z-index: 55; background: rgba(255, 255, 255, .92) !important; backdrop-filter: saturate(1.4) blur(8px) !important; color: var(--ds-text); border-bottom: 1px solid var(--ds-border) !important; height: auto !important; min-height: 56px; flex-wrap: wrap; row-gap: 8px; padding-top: 8px !important; padding-bottom: 8px !important; }
+.header-left, .header-right, .header .hr { flex-wrap: wrap; min-width: 0; }
+.header .logo-mark { background: var(--ds-brand) !important; color: #fff !important; }
+.header-title, .header-title span, .header h1, .header h1 span { color: var(--ds-text) !important; }
+.header .hr, .header .hr span { color: var(--ds-muted) !important; }
+.header .back-link, .header .link-btn, .header .agent-label, .header .who, .header .who b, .header a.lb, .header button.lb { color: var(--ds-text) !important; background: transparent !important; border: 1px solid var(--ds-border-strong) !important; white-space: nowrap; }
+.header .back-link:hover, .header .link-btn:hover, .header a.lb:hover, .header button.lb:hover { background: var(--ds-surface-2) !important; }
+.header .header-input { border-color: var(--ds-border-strong) !important; max-width: 100%; }
+.card, .kpi-card, .apbar { box-shadow: var(--ds-shadow); }
+.card, .kpi-card, .tw, .table-wrap { border-radius: var(--ds-radius) !important; }
+@media (min-width: 900px) {
+  .ds-nav { background: linear-gradient(180deg, #0b1120, #0f172a); border-right: 0; }
+  .ds-nav-brand { color: #fff; }
+  .ds-nav-brand i { background: #10b981; }
+  .ds-nav-item { color: #cbd5e1; border-left: 3px solid transparent; }
+  .ds-nav-item.on { color: #fff; background: rgba(16, 185, 129, .14); border-left-color: #10b981; }
+  .ds-nav-item .ds-badge, .ds-nav-item.on .ds-badge { background: #10b981; color: #052e1c; }
+}.tier { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; font-size: .75rem; font-weight: 700; background: var(--ds-surface-2); color: var(--ds-muted); white-space: nowrap; }
+.tier-P1 { background: var(--ds-danger-tint); color: var(--ds-danger); }
+.tier-P2 { background: var(--ds-warn-tint); color: var(--ds-warn-ink); }
+.tier-NEW { background: var(--ds-brand-tint); color: var(--ds-brand-strong); }

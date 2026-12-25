@@ -51,8 +51,9 @@
   <div class="hr"><span id="who"></span><a class="lb" href="/cc-crm.html">Call centre</a><a class="lb" href="/wa.html">WhatsApp</a><a class="lb" href="/">Home</a><button class="lb" onclick="logout()">Log out</button></div>
 </div>
 <div class="tabs" id="tabs">
-  <div class="tab" data-p="ops">Operations report</div>
-  <div class="tab" data-p="team">Team work</div>
+  <div class="tab" data-p="ops">Owner view</div>
+  <div class="tab" data-p="team">Team lead view</div>
+  <div class="tab" data-p="control">Agent control</div>
   <div class="tab" data-p="orderwise">Order-wise report</div>
   <div class="tab" data-p="kpi">Checkpoints</div>
   <div class="tab" data-p="health">Health</div>
@@ -72,6 +73,7 @@
 <div class="pane" id="p-orderwise"><div id="orderwiseMount"></div></div>
 <div class="pane" id="p-ops"><div id="opsReportMount"></div></div>
 <div class="pane" id="p-team"><div id="teamWorkMount"></div></div>
+<div class="pane" id="p-control"><div id="controlMount"></div></div>
 <div class="pane" id="p-kpi"><div id="kpiMount"></div></div>
 <div class="pane" id="p-health"><div id="healthMount"></div></div>
 <div class="pane active" id="p-daily"><div id="dayMount"></div><details style="margin:6px 16px 20px"><summary style="cursor:pointer;color:var(--ds-muted);font-size:0.875rem;padding:8px 0">Older detailed report (all dates, calls, channels)</summary><div id="reportMount"></div></details></div>
@@ -674,7 +676,9 @@ document.querySelectorAll('.tab').forEach(function (t) {
 <script src="/overview-ui.js"></script>
 <script src="/orderwise-ui.js"></script>
 <script src="/kpi-ui.js"></script>
+<script src="/mnc-ui.js"></script>
 <script src="/ops-report-ui.js"></script>
+<script src="/control-ui.js"></script>
 <script src="/mywork-ui.js"></script>
 <script src="/funnel-ui.js"></script>
 <script src="/channels-ui.js"></script>
@@ -686,6 +690,7 @@ document.querySelectorAll('.tab').forEach(function (t) {
   DayReportUI.mount(document.getElementById('dayMount'));
   OrderWiseUI.mount(document.getElementById('orderwiseMount'));
   OpsReportUI.mount(document.getElementById('opsReportMount'), { tab: '.tab[data-p="ops"]' });
+  ControlUI.mount(document.getElementById('controlMount'), { tab: '.tab[data-p="control"]' });
   MyWorkUI.mount(document.getElementById('teamWorkMount'), { admin: true, tab: '.tab[data-p="team"]' });
   KpiUI.mount(document.getElementById('kpiMount'), { admin: true, tab: '.tab[data-p="kpi"]' });
   KpiUI.health(document.getElementById('healthMount'), '.tab[data-p="health"]');
@@ -705,5 +710,6 @@ document.querySelectorAll('.tab').forEach(function (t) {
 })();
 </script>
 <script src="/home-ui.js"></script>
+<script>document.querySelector('.tab[data-p="ops"]').click();   // the owner lands on the 5-block view</script>
 </body>
 </html>

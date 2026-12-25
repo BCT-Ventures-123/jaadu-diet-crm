@@ -31,7 +31,7 @@
       t.innerHTML = label + ' <span class="count" id="' + id + 'N">0</span>';
       bar.insertBefore(t, first); return t;
     }
-    var tNow = tab('flownow', 'Call now', 'flowTabNow'), tBack = tab('flowback', 'Call centre backlog', 'flowTabBack');       // Call now first, the backlog second, then the page's own tabs
+    var tNow = tab('flownow', 'Call now', 'flowTabNow'), tBack = tab('flowback', 'Retry queue', 'flowTabBack');       // Call now first, the backlog second, then the page's own tabs
     var anchor = document.querySelector('.tab-content');
     function pane(key, inner) { var d = document.createElement('div'); d.className = 'tab-content'; d.id = 'tab-' + key; d.innerHTML = inner; anchor.parentNode.insertBefore(d, anchor); }
     var head = '<thead><tr><th>Order time</th><th>Order</th><th>Customer</th><th>Phone</th><th>Next</th><th>Timer</th><th>Calls</th><th>Amount</th><th>Address</th><th>Actions</th></tr></thead>';
@@ -55,7 +55,7 @@
   var WHY = { calls_done: 'All calls done', older_order: 'Older than 24 hours', other_team: 'Left from an earlier day', after_close: 'Day sweep (closing time)' };
   function phone(d) { return '<a href="tel:' + esc(d.customer_phone) + '"' + (window.CC_DIALER ? ' data-call="' + esc(d.id) + '"' : '') + ' data-flow-order="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a>'; }
   function common(d) {
-    return '<td>' + esc(fmt(d.order_at || d.created_at)) + '</td><td><div class="order-id">' + esc(d.order_name || '') + '</div><div class="sub-text">' + esc(d.payment_method || '') + (d.is_duplicate ? ' · duplicate order' : '') + '</div></td>' +
+    return '<td>' + esc(fmt(d.order_at || d.created_at)) + '</td><td><div class="order-id">' + esc(d.order_name || '') + '</div><div class="sub-text">' + esc(d.payment_method || '') + (d.is_duplicate ? ' · duplicate order' : '') + '</div>' + (d.tier ? '<span class="tier tier-' + d.tier.tier + '">' + esc(d.tier.label) + (d.tier.red ? ' · over 15m' : '') + '</span>' : '') + '</td>' +
       '<td>' + esc(d.customer_name || '—') + (d.lead_locked_by && d.lead_locked_by !== 'WHATSAPP' ? '<div class="fw-lock">' + esc(d.lead_locked_by) + ' is on it</div>' : '') + '</td><td>' + phone(d) + '</td>';
   }
   function tail(d) { return '<td>' + (window.CRMX ? CRMX.buttons(d) : '') + '</td>'; }
@@ -77,12 +77,12 @@
       var f = d.flow, due = new Date(f.due).getTime();
       return '<tr>' + common(d) + '<td><span class="fw-step">Call ' + f.step + '</span><div class="sub-text">due ' + hm(f.due) + '</div></td>' +
         '<td><span class="fw-cd" data-due="' + due + '">…</span><div class="sub-text">order ' + hm(f.t0) + '</div></td><td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
-    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Call now is clear</div>' + (STATE.backlog.length ? 'Work the Call centre backlog now (' + STATE.backlog.length + ' waiting). New orders appear here the moment they arrive.' : 'New orders appear here the moment they arrive.') + '</div></td></tr>';
+    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Call now is clear</div>' + (STATE.backlog.length ? 'Work the Retry queue now (' + STATE.backlog.length + ' waiting). New orders appear here the moment they arrive.' : 'New orders appear here the moment they arrive.') + '</div></td></tr>';
     $('flowBackInfo').textContent = STATE.backlog.length + ' open order(s) · all calls done, older than 24 hours, or left at closing time · first and second calls on top, newest first · ' + new Date().toLocaleTimeString();
     $('flowBackBody').innerHTML = STATE.backlog.length ? STATE.backlog.map(function (d) {
       return '<tr>' + common(d) + '<td><span class="fw-why">' + esc(WHY[d.flow.reason] || d.flow.reason) + '</span></td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' : '—') + '</td>' +
         '<td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
-    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Backlog is clear</div></div></td></tr>';
+    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Retry queue is clear</div></div></td></tr>';
     tick();
     // the last 30 minutes: work only the backlog (switch once, the agent can still go back)
     if (STATE.banner && STATE.banner.mode === 'backlog_only' && !MANUAL && !AUTOSWITCHED) { AUTOSWITCHED = true; $('flowTabBack').click(); MANUAL = false; }

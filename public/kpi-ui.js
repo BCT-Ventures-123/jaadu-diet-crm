@@ -31,12 +31,12 @@
 
   function checkpoints(d) {
     var rows = [['Orders', 'orders', num], ['Calls made', 'attempts', num], ['Orders called', 'tried', num], ['Orders connected', 'connected', num],
-      ['Connected % of orders called', 'connectivity_pct', p], ['True Call Connectivity % (connected / calls)', 'true_connectivity_pct', p],
+      ['Right-Party Contact (RPC) %', 'connectivity_pct', p], ['True Dial Connectivity %', 'true_connectivity_pct', p],
       ['Confirmed by Call Centre', 'call_centre', num], ['Confirmed by Aman', 'aman', num], ['Confirmed by WhatsApp', 'whatsapp', num], ['Confirmed by IVR', 'ivr', num], ['Confirmed, Other Manual', 'other_manual', num],
       ['<b>Total Confirmed</b>', 'confirmed', num], ['Total confirmed % of orders', 'confirm_pct', p]]
       .concat(d.scope === 'all' ? [] : [[(d.scope === 'cc' ? 'Call centre' : 'Aman') + "'s own confirmed % of orders", 'team_confirm_pct', p]])
       .concat([['Cancelled', 'cancelled', num], ['Unreachable (incl. wrong number)', 'unreachable', num], ['Pending', 'pending', num], ['Closed % (confirmed + cancelled)', 'closed_pct', p],
-        ['Not called by a human yet', 'not_called', num], ['Untouched by ANY channel', 'untouched_any', num], ['<span class="nw">4-attempt discipline</span>', 'discipline_pct', p]]);
+        ['Uncalled Orders', 'not_called', num], ['Zero-Touch Orders', 'untouched_any', num], ['<span class="nw">Attempt Compliance %</span>', 'discipline_pct', p]]);
     var one = d.days === 1;
     var titles = {
       fresh: one ? 'Fresh: ordered ' + day(d.to) + ', from 00:00 IST to the checkpoint time' : 'Fresh: each day\'s orders from 00:00 IST to the checkpoint, ' + day(d.from) + ' to ' + day(d.to) + ' added up',

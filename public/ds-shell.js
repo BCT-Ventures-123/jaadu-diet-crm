@@ -17,7 +17,7 @@
     { id: 'reports', label: 'Reports', tabs: [['kpi', 'My work'], ['calllog', 'Call logs'], ['xall', 'Lead workbench']], badge: [] }
   ];
   // Call-centre fast flow (public/flow-ui.js adds these two tabs; they are hidden while the flow is off). Call centre: first in Work. Aman: after his own lists, so Work still opens on Leads to call.
-  var FLOWKEYS = ['flownow', 'flowback'], FLOWTABS = [['flownow', 'Call now'], ['flowback', 'Backlog']];
+  var FLOWKEYS = ['flownow', 'flowback'], FLOWTABS = [['flownow', 'Call now'], ['flowback', 'Retry queue']];
   NAV[0].tabs = PAGE === 'cc' ? FLOWTABS.concat(NAV[0].tabs) : NAV[0].tabs.concat(FLOWTABS);
   NAV[0].badge = NAV[0].badge.concat(FLOWKEYS);
   var nav, sub, tries = 0, landed = false;

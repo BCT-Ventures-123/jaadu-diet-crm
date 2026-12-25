@@ -274,7 +274,7 @@
       .tabs-bar { padding: 0 14px; overflow-x: auto; }
       .tab { padding: 10px 12px; font-size:0.75rem; white-space: nowrap; }
       .tab-content { padding: 14px; }
-      .back-link { display: none; }
+      .header-left .back-link { display: none; }   /* Log out stays reachable on a phone */
     }
   </style>
 <link rel="stylesheet" href="/ds.css">
@@ -1037,6 +1037,7 @@ setInterval(loadAll, 30000);
 })();
 </script>
 <script src="/ds-shell.js"></script>
+<script src="/mnc-ui.js"></script>
 <script src="/mywork-ui.js"></script>
 <script>MyWorkUI.mount(document.getElementById('kpiMount'), { team: 'aman', tab: '.tab[data-tab="kpi"]' });</script>
 </body>
