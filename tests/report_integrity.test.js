@@ -65,6 +65,18 @@ test('a wrong number counts as unreachable; an unknown status is flagged', () =>
   assert.ok(checks(A.auditCheckpoints(report([...rows, order(101, '09:00', { status: 'on_hold' })]))).includes('status partition'));
 });
 
+test("the call centre's own day leaves out what customers closed before a call, and only builds up", () => {
+  const own = [...rows, order(200, '09:00', { status: 'confirmed', confirmed_by: 'whatsapp', confirmed_at: at('09:01') })];
+  const work = require('../lib/myWork').build(own, at('20:00'));
+  const columns = work.slots.map(s => s.data);
+  for (let i = 1; i < columns.length; i++) for (const key of ['orders', 'attempts', 'called', 'connected', 'confirmed']) assert.ok(columns[i][key] >= columns[i - 1][key], key);
+  const whatsappOnly = own.filter(o => ['whatsapp', 'ivr'].includes(o.confirmed_by) && !o.calls.length).length;
+  assert.ok(whatsappOnly > 0);
+  assert.equal(work.now.orders, own.length - whatsappOnly);
+  assert.ok(work.now.confirmed <= work.now.connected);
+  assert.equal(work.now.confirmed, rows.filter(o => o.confirmed_by === 'call_centre').length);
+});
+
 test('WhatsApp, IVR, overview and order-wise funnels', () => {
   const wa = { sent: 10, delivered: 9, read: 5, undeliverable: 1 };
   assert.deepEqual(A.auditWhatsApp(wa), []);
