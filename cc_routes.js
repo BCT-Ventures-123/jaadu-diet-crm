@@ -1308,6 +1308,28 @@ module.exports = function mountCcRoutes(app, deps) {
     } catch (err) { sendError(res, err); }
   });
   // The DAY REPORT (owner 2026-12-17): one India day, fresh leads and backlog counted apart (lib/dayReport.js). ?date=YYYY-MM-DD, default today. Admin and Aman only.
+  app.get('/api/cc/overview', inHouseOnly, async (req, res) => {
+    try { res.json(await require('./lib/overview').load(db)); } catch (err) { sendError(res, err); }
+  });
+
+  // Order-wise day report (lib/orderWise.js): one row per order, at 12, 2, 5, 7 PM or the whole day; format=csv downloads it.
+  app.get('/api/cc/order-wise', inHouseOnly, async (req, res) => {
+    try {
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : istToday();
+      const dayStart = new Date(date + 'T00:00:00+05:30');
+      if (isNaN(dayStart)) throw new HttpError(400, 'Invalid date');
+      const rows = await fetchCohortRows({ start: new Date(dayStart.getTime() - 45 * 864e5), end: new Date(dayStart.getTime() + 864e5) }, null, null);
+      const orderWise = require('./lib/orderWise');
+      const out = orderWise.build(rows, await loadTouches(rows.map(o => o.id)), { date, slot: num(req.query.slot), now: new Date() });
+      if (req.query.format === 'csv') {
+        res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="order-report-${date}${out.slot ? '-' + out.slot + 'h' : ''}.csv"`);
+        return res.send(orderWise.toCsv(out));
+      }
+      const { orders, ...summary } = out;
+      res.json(summary);
+    } catch (err) { sendError(res, err); }
+  });
+
   app.get('/api/cc/day-report', inHouseOnly, async (req, res) => {
     try {
       const re = /^\d{4}-\d{2}-\d{2}$/, date = re.test(req.query.date || '') ? req.query.date : istToday();
