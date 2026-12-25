@@ -11,7 +11,7 @@
   function table(d) {
     var cols = [d.fresh, d.old, d.total];
     function row(label, pick, cls) { return '<tr class="' + (cls || '') + '"><td class="l">' + label + '</td>' + cols.map(function (c) { return cell(pick(c)); }).join('') + '</tr>'; }
-    var h = '<div class="dr-tw"><table><tr><th></th><th>Fresh<small>ordered that day</small></th><th>Old<small>still open from before</small></th><th>Total</th></tr>' +
+    var h = '<div class="dr-tw"><table><tr><th></th><th>Fresh<small>ordered that day</small></th><th>Old<small>open, from last 7 days</small></th><th>Total</th></tr>' +
       '<tr class="key"><td class="l">Orders</td>' + cols.map(function (c) { return '<td><b>' + num(c.orders) + '</b></td>'; }).join('') + '</tr>' +
       row('Not called yet', function (c) { return c.not_called; }, 'warn') +
       row('Closed without a call', function (c) { return c.closed_without_call; });
@@ -46,7 +46,7 @@
           .then(function (d) {
             if (mine !== asked) return;
             var as = new Date(d.as_of).toLocaleString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
-            body.innerHTML = '<div class="what">Numbers as of ' + esc(as) + '. ' + num(d.duplicates_left_out) + ' duplicate orders are left out.</div>' + table(d);
+            body.innerHTML = '<div class="what">Numbers as of ' + esc(as) + '. ' + num(d.duplicates_left_out) + ' duplicate orders are left out. ' + num(d.older_left_out) + ' open orders older than 7 days are not in this table.</div>' + table(d);
           })
           .catch(function (e) { if (mine === asked) body.innerHTML = '<div class="dr-err">Could not load the report: ' + esc(e.message) + '</div>'; });
       }

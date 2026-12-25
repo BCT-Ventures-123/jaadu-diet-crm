@@ -11,10 +11,10 @@
   };
   var NAV = PAGE === 'aman' ? [
     // Aman's new role (owner 2026-12-17): only his daily leads (and his report). No repeat list, duplicates, call-centre queue or delivery follow-up any more.
-    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['duplicates', 'Duplicates']], badge: ['fresh', 'duplicates'] }
+    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['duplicates', 'Duplicates'], ['kpi', 'Checkpoints']], badge: ['fresh', 'duplicates'] }
   ] : [
     { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['callbacks', 'Callbacks']], badge: ['fresh'] },
-    { id: 'reports', label: 'Reports', tabs: [['ccreport', 'Daily report'], ['calllog', 'Call logs'], ['xall', 'Lead workbench']], badge: [] }
+    { id: 'reports', label: 'Reports', tabs: [['kpi', 'Checkpoints'], ['ccreport', 'Daily report'], ['calllog', 'Call logs'], ['xall', 'Lead workbench']], badge: [] }
   ];
   // Call-centre fast flow (public/flow-ui.js adds these two tabs; they are hidden while the flow is off). Call centre: first in Work. Aman: after his own lists, so Work still opens on Leads to call.
   var FLOWKEYS = ['flownow', 'flowback'], FLOWTABS = [['flownow', 'Call now'], ['flowback', 'Backlog']];

@@ -523,7 +523,7 @@
 
   // Keep the tab bar short: Home, Call plan and Agents stay; every older report moves under "More reports".
   function regroup() {
-    var KEEP = ['home', 'orderwise', 'plan', 'agents'], all = [].slice.call(tabsEl.querySelectorAll('.tab'));
+    var KEEP = ['home', 'orderwise', 'kpi', 'health', 'plan', 'agents'], all = [].slice.call(tabsEl.querySelectorAll('.tab'));
     var more = document.createElement('div'); more.className = 'tab'; more.id = 'tab-more'; more.textContent = 'More reports ▾'; tabsEl.appendChild(more);
     var menu = document.createElement('div'); menu.id = 'hm-menu'; document.body.appendChild(menu);
     all.forEach(function (x) {

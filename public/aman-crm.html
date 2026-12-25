@@ -314,6 +314,7 @@
   <div class="tab" data-tab="duplicates">Duplicates <span class="count" id="countDup">0</span></div>
   <div class="tab" data-tab="ccqueue" style="display:none">CC Queue <span class="count" id="countCc">0</span></div>
   <div class="tab" data-tab="amanreport" style="display:none">Daily Report</div>
+  <div class="tab" data-tab="kpi">Checkpoints</div>
 </div>
 
 <!-- FRESH LEADS -->
@@ -447,6 +448,7 @@
 
 <!-- DAILY REPORT -->
 <div class="tab-content" id="tab-amanreport"><div id="amReportMount"></div></div>
+<div class="tab-content" id="tab-kpi"><div id="kpiMount"></div></div>
 
 <!-- DISPOSITION MODAL -->
 <div class="modal-overlay" id="modalBg">
@@ -567,7 +569,7 @@ async function loadKPI() {
       '<div class="kpi-card purple"><div class="value">'+(d.pending_inhouse||0)+'</div><div class="label">Pending Aman</div></div>'+
       '<div class="kpi-card yellow"><div class="value">'+(d.pending_cc||0)+'</div><div class="label">Pending CC</div></div>'+
       '<div class="kpi-card green"><div class="value">'+(d.today_confirm_rate||0)+'%</div><div class="label">Confirm Rate (COD)</div></div>'+
-      '<div class="kpi-card blue"><div class="value">'+(d.active_ndr||0)+'</div><div class="label">Active NDR</div></div>'+
+
       '<div class="kpi-card red"><div class="value">'+(d.pending_duplicates||0)+'</div><div class="label">Duplicates</div></div>'+
       '<div class="kpi-card green"><div class="value">'+(d.today_prepaid_conversions||0)+'</div><div class="label">Prepaid Conv</div></div>';
     // Order-based connectivity for InHouse
@@ -1035,5 +1037,7 @@ setInterval(loadAll, 30000);
 })();
 </script>
 <script src="/ds-shell.js"></script>
+<script src="/kpi-ui.js"></script>
+<script>KpiUI.mount(document.getElementById('kpiMount'), { tab: '.tab[data-tab="kpi"]' });</script>
 </body>
 </html>

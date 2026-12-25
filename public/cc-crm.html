@@ -126,6 +126,7 @@
   <div class="tab" data-tab="callbacks">Callbacks <span class="count" id="countCb">0</span></div>
   <div class="tab" data-tab="calllog">Call logs</div>
   <div class="tab" data-tab="ccreport">Daily Report</div>
+  <div class="tab" data-tab="kpi">Checkpoints</div>
 </div>
 
 <div class="tab-content active" id="tab-fresh">
@@ -167,6 +168,7 @@
   </table></div>
 </div>
 <div class="tab-content" id="tab-ccreport"><div id="ccReportMount"></div></div>
+<div class="tab-content" id="tab-kpi"><div id="kpiMount"></div></div>
 
 <div class="modal-overlay" id="modalBg">
   <div class="modal">
@@ -588,5 +590,7 @@ async function loadAll() { await Promise.all([loadLeads(), loadCallbacks()]); }
 })();
 </script>
 <script src="/ds-shell.js"></script>
+<script src="/kpi-ui.js"></script>
+<script>KpiUI.mount(document.getElementById('kpiMount'), { tab: '.tab[data-tab="kpi"]' });</script>
 </body>
 </html>

@@ -49,6 +49,8 @@
 </div>
 <div class="tabs" id="tabs">
   <div class="tab" data-p="orderwise">Order-wise report</div>
+  <div class="tab" data-p="kpi">Checkpoints</div>
+  <div class="tab" data-p="health">Health</div>
   <div class="tab active" data-p="daily">Daily report</div>
   <div class="tab" data-p="scoreboard">Scoreboard</div>
   <div class="tab" data-p="funnel">Funnel & leads</div>
@@ -63,6 +65,8 @@
 </div>
 
 <div class="pane" id="p-orderwise"><div id="orderwiseMount"></div></div>
+<div class="pane" id="p-kpi"><div id="kpiMount"></div></div>
+<div class="pane" id="p-health"><div id="healthMount"></div></div>
 <div class="pane active" id="p-daily"><div id="dayMount"></div><details style="margin:6px 16px 20px"><summary style="cursor:pointer;color:var(--ds-muted);font-size:0.875rem;padding:8px 0">Older detailed report (all dates, calls, channels)</summary><div id="reportMount"></div></details></div>
 <div class="pane" id="p-scoreboard"><div id="scoreboardMount"></div></div>
 <div class="pane" id="p-funnel"><div id="funnelMount"></div></div>
@@ -653,7 +657,7 @@ document.querySelectorAll('.tab').forEach(function (t) {
 })();
 </script>
 <script src="/admin-desk.js"></script>
-<script src="/ship-gate.js"></script>
+
 <script src="/team-ui.js"></script>
 <script src="/agent-ui.js"></script>
 <script src="/plan-ui.js"></script>
@@ -662,6 +666,7 @@ document.querySelectorAll('.tab').forEach(function (t) {
 <script src="/day-report-ui.js"></script>
 <script src="/overview-ui.js"></script>
 <script src="/orderwise-ui.js"></script>
+<script src="/kpi-ui.js"></script>
 <script src="/funnel-ui.js"></script>
 <script src="/channels-ui.js"></script>
 <script src="/scoreboard-ui.js"></script>
@@ -671,6 +676,8 @@ document.querySelectorAll('.tab').forEach(function (t) {
   var st = document.createElement('style'); st.textContent = '#p-funnel .fu,#p-channels .fu{margin:0}#p-scoreboard{padding:0}'; document.head.appendChild(st);
   DayReportUI.mount(document.getElementById('dayMount'));
   OrderWiseUI.mount(document.getElementById('orderwiseMount'));
+  KpiUI.mount(document.getElementById('kpiMount'), { admin: true, tab: '.tab[data-p="kpi"]' });
+  KpiUI.health(document.getElementById('healthMount'), '.tab[data-p="health"]');
   ReportUI.mount(document.getElementById('reportMount'), {
     title: 'Daily report', team: 'all', teams: [{ v: 'all', l: 'All teams' }, { v: 'cc', l: 'Call centre' }, { v: 'inhouse', l: 'Aman (in-house)' }], excel: '/api/cc/funnel/download',
     openList: function (status, range, team) { location.href = '/api/cc/export?type=orders&cohort=1&status=' + status + '&from=' + range.from + '&to=' + range.to + '&scope=' + team; }
