@@ -28,9 +28,10 @@ module.exports = function mountKpiRoutes(app, { db }) {
     try { res.json(await kpi.report(db, { days: days(req), scope })); } catch (err) { fail(res, err); }
   });
 
-  // The call centre's own day (lib/myWork.js): no other team or channel in it.
+  // A team's own day (lib/myWork.js): no other team or channel in it. The call centre sees its own, Aman his own, the admin either.
   app.get('/api/cc/my-work', async (req, res) => {
-    try { res.json(await require('./lib/myWork').load(db)); } catch (err) { fail(res, err); }
+    const role = req.agent.role, who = role === 'aman' ? 'aman' : role === 'agent' ? 'cc' : req.query.team === 'aman' ? 'aman' : 'cc';
+    try { res.json(await require('./lib/myWork').load(db, new Date(), who)); } catch (err) { fail(res, err); }
   });
 
   app.get('/api/admin/ops-report', async (req, res) => {
