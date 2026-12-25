@@ -125,8 +125,7 @@
   <div class="tab active" data-tab="fresh">Fresh Leads <span class="count" id="countFresh">0</span></div>
   <div class="tab" data-tab="callbacks">Callbacks <span class="count" id="countCb">0</span></div>
   <div class="tab" data-tab="calllog">Call logs</div>
-  <div class="tab" data-tab="ccreport">Daily Report</div>
-  <div class="tab" data-tab="kpi">Checkpoints</div>
+  <div class="tab" data-tab="kpi">My work</div>
 </div>
 
 <div class="tab-content active" id="tab-fresh">
@@ -167,7 +166,6 @@
     <tbody id="clBody"></tbody>
   </table></div>
 </div>
-<div class="tab-content" id="tab-ccreport"><div id="ccReportMount"></div></div>
 <div class="tab-content" id="tab-kpi"><div id="kpiMount"></div></div>
 
 <div class="modal-overlay" id="modalBg">
@@ -574,23 +572,20 @@ async function loadAll() { await Promise.all([loadLeads(), loadCallbacks()]); }
 </script>
 <script src="/crm-ext.js"></script>
 <script src="/flow-ui.js"></script>
-<script src="/report-ui.js"></script>
 <script src="/funnel-ui.js"></script>
 <script src="/channels-ui.js"></script>
-<script src="/scoreboard-ui.js"></script>
 <script>
 (function () {
-  ReportUI.mount(document.getElementById('ccReportMount'), { title: 'Call centre - daily report', team: 'cc', teams: [{ v: 'cc', l: 'Call centre' }], excel: '/api/cc/funnel/download', openList: function (status, range, team, product, label) { CRMX.openOrders(status, range, team, product, label); } });
   var fu = FunnelUI.strip(document.getElementById('funnelMount'), {
-    workPage: true, reportTab: '.tab[data-tab="ccreport"]', title: 'Call centre - daily report', team: 'cc', period: 'all', channelsView: 'cc', channelsTitle: 'Call centre - calls report', scoreView: 'cc', scoreTitle: 'Call centre - how we are doing', teams: [{ v: 'cc', l: 'Call centre' }],
-    excel: '/api/cc/funnel/download', openList: function (status, range, team, product, label) { CRMX.openOrders(status, range, team, product, label); }
+    workPage: true, team: 'cc', period: 'all', teams: [{ v: 'cc', l: 'Call centre' }],
+    openList: function (status, range, team, product, label) { CRMX.openOrders(status, range, team, product, label); }
   });
   document.addEventListener('crmx:changed', function () { fu.refresh(); });
   setInterval(function () { fu.refresh(); }, 120000);
 })();
 </script>
 <script src="/ds-shell.js"></script>
-<script src="/kpi-ui.js"></script>
-<script>KpiUI.mount(document.getElementById('kpiMount'), { tab: '.tab[data-tab="kpi"]' });</script>
+<script src="/mywork-ui.js"></script>
+<script>MyWorkUI.mount(document.getElementById('kpiMount'), { tab: '.tab[data-tab="kpi"]' });</script>
 </body>
 </html>
