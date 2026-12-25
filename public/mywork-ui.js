@@ -46,9 +46,11 @@
     return out.length ? '<ol><li>' + out.join('</li><li>') + '</li></ol>' : '<div class="sub">Nothing pending.</div>';
   }
 
+  var COMPARE = [['Fresh orders', 'fresh_orders'], ['Fresh called %', 'fresh_called_pct', '', true], ['Fresh confirmed %', 'fresh_confirmed_pct', 'key', true], ['Orders called', 'called'], ['Calls made', 'attempts'], ['Connected % of called', 'connect_pct', '', true], ['Confirmed by the team', 'confirmed', 'key']];
+
   function render(el, d) {
     var f = d.today, t = d.target;
-    var head = card('Today\'s target: ' + t.goal_pct + '% of fresh orders confirmed', '',
+    var head = d.quota ? card('Today\'s ' + d.quota + ' leads', '', '<div class="big">' + d.now.called + ' called</div><div class="meter"><i style="width:' + Math.min(100, d.now.called / d.quota * 100) + '%"></i></div><div>' + d.now.connected + ' connected, ' + d.now.confirmed + ' confirmed by you.</div>') : card('Today\'s target: ' + t.goal_pct + '% of fresh orders confirmed', '',
       '<div class="big">' + p(f.total_confirmed_pct) + '</div><div class="meter"><i style="width:' + (f.total_confirmed_pct || 0) + '%"></i><b style="left:' + t.goal_pct + '%"></b></div>' +
       '<div>' + f.total_confirmed + ' of ' + f.orders + ' confirmed. ' + (t.need ? '<b>' + t.need + ' more</b> needed, ' + t.pending + ' still pending.' + (!t.calls ? '' : t.calls <= t.pending ? ' At today\'s rate that is about <b>' + t.calls + ' more orders</b> to call.' : ' At today\'s rate that needs about ' + t.calls + ' orders, more than are pending, so call every one.') : '<b>Target reached.</b>') + '</div>');
     var hours = d.hours.map(function (h) { return '<div class="hr"><span>' + hour(h.hour) + '</span><span class="t"><i style="width:' + (h.connect_pct || 0) + '%"></i></span><span class="n">' + p(h.connect_pct) + ' of ' + h.dials + '</span></div>'; }).join('');
@@ -56,6 +58,7 @@
       card('Fresh and old orders', 'Fresh: placed today. Old: placed earlier and still open this morning.', table([{ head: 'Fresh', data: f }, { head: 'Old', data: d.older }, { head: 'Total', data: d.now }], MAIN) +
         '<div class="note">Your team only. Orders that customers closed before you called them are not counted.</div>') +
       card('What to do next', '', todo(d)) +
+      card('Compared with yesterday and last week', 'Each day up to this time', table(d.compare.map(function (c) { return { head: c.label, data: c.data }; }), COMPARE)) +
       card('By time of day', 'What was done in each part of today', table(d.blocks.map(function (b) { return { head: b.label, data: b.data }; }), BLOCK)) +
       card('Which call connects', 'Today\'s calls by which call to that order it was', table(d.attempts.map(function (a) { return { head: a.label, data: a }; }),[['Calls made', 'dials'], ['Connected', 'connected'], ['Connected %', 'connect_pct', 'key', true]])) +
       card('Best time to call', 'Share of calls that connected, last 7 days and today', hours || '<div class="sub">No calls yet.</div>') +
@@ -63,20 +66,24 @@
         d.callers.map(function (c) { return '<tr><td>' + esc(c.name) + '</td><td>' + c.dials + '</td><td>' + c.orders + '</td><td>' + c.connected + '</td><td>' + p(c.connect_pct) + '</td><td>' + c.confirmed + '</td></tr>'; }).join('') + '</table></div>' : '<div class="sub">No calls yet today.</div>');
   }
 
+  // opt.team: 'aman' on Aman's page. opt.admin: the admin picks which team to look at; there are no calling lists to show.
   function mount(el, opt) {
-    el.innerHTML = '<div class="mw"><div class="mw-now"></div><div class="mw-body">Loading...</div></div>';
+    var team = opt.team || 'cc';
+    el.innerHTML = '<div class="mw">' + (opt.admin ? '<div class="go" style="margin-top:12px"><button type="button" data-team="cc">Call centre</button><button type="button" data-team="aman">Aman</button></div>' : '') + '<div class="mw-now"></div><div class="mw-body">Loading...</div></div>';
     var now = el.querySelector('.mw-now'), body = el.querySelector('.mw-body');
+    if (opt.admin) el.querySelector('.go').addEventListener('click', function (e) { var b = e.target.closest('button[data-team]'); if (b) { team = b.getAttribute('data-team'); body.innerHTML = 'Loading...'; load(); } });
 
     function left() {
+      if (opt.admin) return;
       var flow = shown('flowTabNow');
-      var lists = LISTS.filter(function (l) { return l[0] === 'callbacks' || (flow ? l[0] !== 'fresh' : l[0] === 'fresh'); });
+      var lists = LISTS.filter(function (l) { return team === 'aman' ? l[0] === 'fresh' || (flow && l[0] === 'flownow') : l[0] === 'callbacks' || (flow ? l[0] !== 'fresh' : l[0] === 'fresh'); });
       var n = lists.map(function (l) { return count(l[1] ? l[1] + 'N' : l[0] === 'fresh' ? 'countFresh' : 'countCb'); });
       var total = lists.reduce(function (s, l, i) { return s + (l[0] === 'callbacks' ? 0 : n[i]); }, 0);
       now.innerHTML = card(total + ' orders ready to call now', '', '<div class="go">' + lists.map(function (l, i) { return '<button type="button" data-go="' + l[0] + '">' + l[2] + '<b>' + n[i] + '</b></button>'; }).join('') + '</div>');
     }
     function load() {
       left();
-      fetch('/api/cc/my-work', { credentials: 'same-origin' })
+      fetch('/api/cc/my-work?team=' + team, { credentials: 'same-origin' })
         .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Server error'); return d; }); })
         .then(function (d) { render(body, d); })
         .catch(function (e) { body.innerHTML = '<div class="err">Could not load your numbers: ' + esc(e.message) + '</div>'; });

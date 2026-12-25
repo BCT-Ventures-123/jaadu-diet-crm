@@ -11,7 +11,7 @@
   };
   var NAV = PAGE === 'aman' ? [
     // Aman's new role (owner 2026-12-17): only his daily leads (and his report). No repeat list, duplicates, call-centre queue or delivery follow-up any more.
-    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['duplicates', 'Duplicates'], ['kpi', 'Checkpoints']], badge: ['fresh', 'duplicates'] }
+    { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['duplicates', 'Duplicates'], ['kpi', 'My work']], badge: ['fresh', 'duplicates'] }
   ] : [
     { id: 'work', label: 'Work', tabs: [['fresh', 'Leads to call'], ['callbacks', 'Callbacks']], badge: ['fresh'] },
     { id: 'reports', label: 'Reports', tabs: [['kpi', 'My work'], ['calllog', 'Call logs'], ['xall', 'Lead workbench']], badge: [] }

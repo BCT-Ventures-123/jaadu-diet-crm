@@ -314,7 +314,7 @@
   <div class="tab" data-tab="duplicates">Duplicates <span class="count" id="countDup">0</span></div>
   <div class="tab" data-tab="ccqueue" style="display:none">CC Queue <span class="count" id="countCc">0</span></div>
   <div class="tab" data-tab="amanreport" style="display:none">Daily Report</div>
-  <div class="tab" data-tab="kpi">Checkpoints</div>
+  <div class="tab" data-tab="kpi">My work</div>
 </div>
 
 <!-- FRESH LEADS -->
@@ -1037,7 +1037,7 @@ setInterval(loadAll, 30000);
 })();
 </script>
 <script src="/ds-shell.js"></script>
-<script src="/kpi-ui.js"></script>
-<script>KpiUI.mount(document.getElementById('kpiMount'), { tab: '.tab[data-tab="kpi"]' });</script>
+<script src="/mywork-ui.js"></script>
+<script>MyWorkUI.mount(document.getElementById('kpiMount'), { team: 'aman', tab: '.tab[data-tab="kpi"]' });</script>
 </body>
 </html>
