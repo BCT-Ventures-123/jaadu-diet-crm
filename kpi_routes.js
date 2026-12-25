@@ -23,8 +23,14 @@ module.exports = function mountKpiRoutes(app, { db }) {
   // Each team sees only its own numbers; the admin may pick.
   app.get('/api/cc/checkpoints', async (req, res) => {
     const role = req.agent.role;
-    const scope = role === 'agent' ? 'cc' : role === 'aman' ? 'aman' : ['cc', 'aman', 'all'].includes(req.query.scope) ? req.query.scope : 'all';
+    if (role === 'agent') return res.status(403).json({ error: 'Not allowed for your account' });
+    const scope = role === 'aman' ? 'aman' : ['cc', 'aman', 'all'].includes(req.query.scope) ? req.query.scope : 'all';
     try { res.json(await kpi.report(db, { days: days(req), scope })); } catch (err) { fail(res, err); }
+  });
+
+  // The call centre's own day (lib/myWork.js): no other team or channel in it.
+  app.get('/api/cc/my-work', async (req, res) => {
+    try { res.json(await require('./lib/myWork').load(db)); } catch (err) { fail(res, err); }
   });
 
   app.get('/api/admin/kpi', async (req, res) => {

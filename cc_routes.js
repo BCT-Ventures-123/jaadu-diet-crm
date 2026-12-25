@@ -1388,7 +1388,7 @@ module.exports = function mountCcRoutes(app, deps) {
   //   activity = calls MADE in the dates (by call date): dials, picked up, confirmed on a call, split into calls on this period's orders vs older orders
   //   backlog  = what is open RIGHT NOW (all dates): uncalled by age, not connected, callbacks due
   // Every other screen is a view of the same engine (lib/funnel.js) so the numbers always agree.
-  app.get('/api/cc/report', async (req, res) => {
+  app.get('/api/cc/report', inHouseOnly, async (req, res) => {
     try {
       const r = parseRange(req.query);
       const team = req.agent.role === 'agent' ? 'CC' : ({ cc: 'CC', inhouse: 'InHouse' }[req.query.team] || null);
@@ -2300,7 +2300,7 @@ module.exports = function mountCcRoutes(app, deps) {
   });
 
   // Owner scoreboard. Admin: goal tracking + both teams. Aman: his team (or the call centre). Call-centre agent: own team, own row.
-  app.get('/api/cc/scoreboard', async (req, res) => {
+  app.get('/api/cc/scoreboard', inHouseOnly, async (req, res) => {
     try {
       const r = parseRange(req.query);
       const role = req.agent.role;
@@ -2600,7 +2600,7 @@ module.exports = function mountCcRoutes(app, deps) {
     catch (err) { console.error('[Report] Daily download error:', err.message); if (!res.headersSent) sendError(res, err); }
   });
   // Same report for call-centre agents (always CC) and Aman (cc / inhouse / all).
-  app.get('/api/cc/funnel/download', async (req, res) => {
+  app.get('/api/cc/funnel/download', inHouseOnly, async (req, res) => {
     try {
       const team = req.agent.role === 'agent' ? 'CC' : ({ cc: 'CC', inhouse: 'InHouse' }[req.query.team] || null);
       await sendFunnelExcel(res, parseRange(req.query), team, req.query.product, ['admin', 'aman'].includes(req.agent.role));
