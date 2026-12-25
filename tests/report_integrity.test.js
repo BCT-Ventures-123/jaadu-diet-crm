@@ -73,6 +73,16 @@ test("the call centre's own day leaves out what customers closed before a call, 
   const whatsappOnly = own.filter(o => ['whatsapp', 'ivr'].includes(o.confirmed_by) && !o.calls.length).length;
   assert.ok(whatsappOnly > 0);
   assert.equal(work.now.orders, own.length - whatsappOnly);
+  // what the screen lists must add up to the orders, for every column and for today and older apart
+  for (const c of [...columns, work.now, work.today, work.older]) assert.equal(c.confirmed + c.customer + c.cancelled + c.unreachable + c.left, c.orders);
+  assert.equal(work.today.orders + work.older.orders, work.now.orders);
+  // pending splits by calls made, and the time blocks and caller lines account for every call of the day
+  for (const c of [work.today, work.older]) assert.equal(c.left_not_called + c.left_once + c.left_twice + c.left_more, c.left);
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  assert.equal(sum(work.blocks.filter(b => b.data).map(b => b.data.dials)), work.now.attempts);
+  assert.equal(sum(work.attempts.map(a => a.dials)), work.now.attempts);
+  assert.equal(sum(work.callers.map(c => c.dials)), work.now.attempts);
+  assert.equal(work.target.need, Math.max(0, Math.ceil(work.today.orders * 0.95) - work.today.total_confirmed));
   assert.ok(work.now.confirmed <= work.now.connected);
   assert.equal(work.now.confirmed, rows.filter(o => o.confirmed_by === 'call_centre').length);
 });
