@@ -228,6 +228,9 @@ app.use(express.json({
 const nineance = require('./nineance_routes')({ db, dbOne });
 require('./cc_routes')(app, { db, dbOne, pool, CONFIG, writeDispositionToSheet, writeDispositionToNewSheet, cancelShopifyOrder, updateShopifyShippingAddress, syncConfirmedTag, afterCallDisposition: nineance.afterDisposition });
 
+// Checkpoint and health reports (kpi_routes.js); the logins are the ones cc_routes set above.
+require('./kpi_routes')(app, { db });
+
 // Admin money & risk desk (refunds, courier COD/weight, blacklist, pincodes); /api/admin is admin-only via cc_routes.
 require('./admin_desk')(app, { db, dbOne });
 
@@ -1378,20 +1381,27 @@ app.post('/api/lead/disposition', async (req, res) => {
     }
 
     switch (disposition) {
-      case 'confirmed':
-        await db(`
+      case 'confirmed': {
+        // only an open order can be confirmed, so a decided order is never overwritten
+        const won = await db(`
           UPDATE orders_master SET
             confirmation_status = 'confirmed', confirmed_at = NOW(),
             assigned_agent = $2, call_attempts = call_attempts + 1, last_call_at = NOW(),
             lead_locked_by = NULL, lead_locked_at = NULL
-          WHERE id = $1
+          WHERE id = $1 AND confirmation_status IN ('pending', 'unreachable')
+          RETURNING id
         `, [order_id, agent]);
+        if (!won.length) {
+          if (order.confirmation_status === 'confirmed') await require('./lib/confirmSource').lateConfirm(db, order_id, agent);
+          return res.status(409).json({ error: `Order is already ${order.confirmation_status}` });
+        }
         await db(`SELECT log_status_change($1, 'confirmed', 'pending', 'confirmed', $2, $3)`,
           [order_id, agent, notes]);
         await db('SELECT maybe_promote_to_repeat_queue($1)', [order.customer_phone]);
         syncConfirmedTag(order_id, order.shopify_order_id).catch(e =>
           console.error('[Shopify] syncConfirmedTag error:', e.message));
         break;
+      }
 
       case 'cancelled':
         await db(`

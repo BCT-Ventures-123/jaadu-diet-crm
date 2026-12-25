@@ -403,6 +403,7 @@ module.exports = function mountCcRoutes(app, deps) {
         if (order.assigned_to !== 'CC' && !IN_HOUSE_ROLES.includes(agent.role)) throw new HttpError(403, 'This lead belongs to the in-house team');
         if (disposition === 'escalated' && order.assigned_to !== 'CC') throw new HttpError(400, 'In-house leads cannot be escalated');
         if (order.dnc) throw new HttpError(409, 'This lead is flagged Do Not Call');
+        if (disposition === 'confirmed' && order.confirmation_status === 'confirmed') await require('./lib/confirmSource').lateConfirm(db, order_id, agent.display_name);
         if (FINAL_STATES.includes(order.confirmation_status) || order.order_status === 'cancelled') {
           throw new HttpError(409, `Lead is already closed (${order.confirmation_status})`);
         }

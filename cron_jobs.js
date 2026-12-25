@@ -143,7 +143,7 @@ async function syncConfirmationsFromSheet() {
           UPDATE orders_master SET
             confirmation_status = 'confirmed', confirmed_at = NOW(),
             call_attempts = call_attempts + 1, last_call_at = NOW()
-          WHERE id = $1
+          WHERE id = $1 AND confirmation_status = 'pending'
         `, [order.id]);
         await db(`SELECT log_status_change($1, 'confirmed', 'pending', 'confirmed', $2, $3)`,
           [order.id, source, notes]);
@@ -736,6 +736,10 @@ cron.schedule('*/30 * * * *', exportLogisticsTracking);
 
 // Every 2 minutes: retry Shopify confirmed tag for unsynced orders
 cron.schedule('*/2 * * * *', retryShopifyConfirmedTags);
+
+// Store the checkpoint numbers just after 12, 2, 5 and 6 PM India time, and watch the IVR keypress webhook (both read-only for orders).
+cron.schedule('2 12,14,17,18 * * *', () => require('./lib/kpi').snapshotAll(db).catch(e => console.error('[KPI] snapshot failed:', e.message)), { timezone: 'Asia/Kolkata' });
+cron.schedule('*/15 * * * *', () => require('./lib/channelKpi').heartbeat(db).then(h => { if (h.alert) console.error(`[IVR ALERT] ${h.calls_2h} calls in 2 hours and no key press received: check the IVR webhook`); }).catch(e => console.error('[IVR] heartbeat check failed:', e.message)));
 // ============================================================
 // 10. SHOPIFY SYNC RETRY (cancel + address)
 // Cancels made anywhere in the CRM (call centre, Aman, WhatsApp, IVR, sheet) must also be cancelled on Shopify, and a corrected
