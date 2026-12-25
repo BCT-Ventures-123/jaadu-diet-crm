@@ -3,6 +3,8 @@ const kpi = require('./lib/kpi');
 const channels = require('./lib/channelKpi');
 const overview = require('./lib/overview');
 const audit = require('./lib/reportAudit');
+const agents = require('./lib/agents');
+const crypto = require('crypto');
 
 const RANGES = { today: 1, '7d': 7, '30d': 30 };
 const CHECKLIST = [
@@ -19,6 +21,8 @@ const CHECKLIST = [
 module.exports = function mountKpiRoutes(app, { db }) {
   const fail = (res, err) => { console.error('[KPI]', err.message); res.status(500).json({ error: 'Could not load this report' }); };
   const days = (req) => RANGES[req.query.range] || 1;
+  // With the auditor on, a report that fails a check is not shown at all.
+  const blocked = (failures) => (failures.length && agents.enabled('report_audit') ? { blocked: true, failures: failures.slice(0, 10) } : null);
 
   // Each team sees only its own numbers; the admin may pick.
   app.get('/api/cc/checkpoints', async (req, res) => {
@@ -31,11 +35,42 @@ module.exports = function mountKpiRoutes(app, { db }) {
   // A team's own day (lib/myWork.js): no other team or channel in it. The call centre sees its own, Aman his own, the admin either.
   app.get('/api/cc/my-work', async (req, res) => {
     const role = req.agent.role, who = role === 'aman' ? 'aman' : role === 'agent' ? 'cc' : req.query.team === 'aman' ? 'aman' : 'cc';
-    try { res.json(await require('./lib/myWork').load(db, new Date(), who)); } catch (err) { fail(res, err); }
+    try {
+      const data = await require('./lib/myWork').load(db, new Date(), who);
+      res.json(blocked(audit.auditMyWork(data)) || data);
+    } catch (err) { fail(res, err); }
   });
 
   app.get('/api/admin/ops-report', async (req, res) => {
-    try { res.json(await require('./lib/opsReport').load(db)); } catch (err) { fail(res, err); }
+    try {
+      const data = await require('./lib/opsReport').load(db);
+      res.json(blocked(data.audit.failures) || data);
+    } catch (err) { fail(res, err); }
+  });
+
+  // Agent Control Room (admin only, like every /api/admin route).
+  app.get('/api/admin/agent-control', async (req, res) => {
+    try {
+      const [list, runs, waiting] = [await agents.status(db), await agents.recent(db, { agent: String(req.query.agent || ''), state: String(req.query.status || '') }), await agents.awaiting(db)];
+      res.json({ agents: list, runs, waiting });
+    } catch (err) { fail(res, err); }
+  });
+  app.post('/api/admin/agent-control/:id/decide', async (req, res) => {
+    const id = Number(req.params.id), approve = req.body && req.body.approve;
+    if (!Number.isInteger(id) || typeof approve !== 'boolean') return res.status(400).json({ error: 'Bad request' });
+    try {
+      if (!(await agents.decide(db, id, approve, req.agent.display_name))) return res.status(409).json({ error: 'Already decided' });
+      res.json({ ok: true });
+    } catch (err) { fail(res, err); }
+  });
+
+  // Call recording records from a telephony provider. Closed unless the agent is on AND a secret is set on the server.
+  app.post('/webhook/call-recording', async (req, res) => {
+    const secret = String(process.env.AGENT_QA_WEBHOOK_SECRET || '');
+    if (!agents.enabled('auto_qa') || secret.length < 16) return res.status(404).json({ error: 'Not found' });
+    const given = Buffer.from(String(req.get('x-webhook-secret') || '')), want = Buffer.from(secret);
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return res.status(401).json({ error: 'Not allowed' });
+    try { const out = await agents.acceptRecording(db, req.body || {}); res.status(out.ok ? 200 : 400).json(out); } catch (err) { fail(res, err); }
   });
 
   app.get('/api/admin/kpi', async (req, res) => {

@@ -794,6 +794,10 @@ async function retryShopifySync() {
   } catch (err) { console.error('[Shopify Sync] error:', err.message); }
 }
 cron.schedule('*/2 * * * *', retryShopifySync);
+// Feature-flagged agents (lib/agents.js): each does nothing unless its flag is on.
+cron.schedule('*/10 9-19 * * *', () => require('./lib/agents').runPrioritizer(db), { timezone: 'Asia/Kolkata' });
+cron.schedule('*/15 * * * *', () => require('./lib/agents').runAuditor(db));
+cron.schedule('0 8 * * 1', () => require('./lib/agents').runWaOptimizer(db), { timezone: 'Asia/Kolkata' });
 
 console.log('Jaadu Diet CRM Cron Jobs started');
 console.log('Active jobs: sheet-sync(2m), sheet-export(15m), unreachable(1h), lock-expire(5m), stuck-transit(6h), ad-exclusion(daily), replenish(daily), logistics(30m), shopify-tag-retry(2m)');
