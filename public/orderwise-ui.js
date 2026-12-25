@@ -7,7 +7,7 @@
   function today() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
   var SLOTS = [['', 'Full day'], ['12', '12 PM'], ['14', '2 PM'], ['17', '5 PM'], ['19', '7 PM']];
 
-  function cell(x) { return '<td><b>' + num(x.n) + '</b>' + (x.pct == null ? '' : '<i>' + x.pct + '%</i>') + '</td>'; }
+  function cell(x) { return '<td><b>' + num(x.n) + '</b>' + (x.pct == null ? '' : '<i>' + x.pct.toFixed(1) + '%</i>') + '</td>'; }
   function table(d) {
     var cols = [d.fresh, d.old, d.total];
     function row(label, pick, cls) { return '<tr class="' + (cls || '') + '"><td class="l">' + label + '</td>' + cols.map(function (c) { return cell(pick(c)); }).join('') + '</tr>'; }
@@ -46,7 +46,8 @@
           .then(function (d) {
             if (mine !== asked) return;
             var as = new Date(d.as_of).toLocaleString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
-            body.innerHTML = '<div class="what">Numbers as of ' + esc(as) + '. ' + num(d.duplicates_left_out) + ' duplicate orders are left out. ' + num(d.older_left_out) + ' open orders older than 7 days are not in this table.</div>' + table(d);
+            var bad = d.audit && !d.audit.ok ? '<div class="dr-err">Integrity check failed: ' + esc(d.audit.failures.map(function (f) { return f.check + ' ' + f.where + ': ' + f.detail; }).join('; ')) + '</div>' : '';
+            body.innerHTML = bad + '<div class="what">Numbers as of ' + esc(as) + '. ' + num(d.duplicates_left_out) + ' duplicate orders are left out. ' + num(d.older_left_out) + ' open orders older than 7 days are not in this table.</div>' + table(d);
           })
           .catch(function (e) { if (mine === asked) body.innerHTML = '<div class="dr-err">Could not load the report: ' + esc(e.message) + '</div>'; });
       }

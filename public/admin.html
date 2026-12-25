@@ -8,7 +8,10 @@
   :root { --bg:var(--ds-bg); --surface:var(--ds-surface); --surface2:var(--ds-surface-2); --border:var(--ds-border); --text:var(--ds-text); --muted:var(--ds-muted); --dim:var(--ds-faint); --accent:var(--ds-warn-ink); --green:var(--ds-brand); --red:var(--ds-danger); --cyan:var(--ds-info); }
   * { margin:0; padding:0; box-sizing:border-box; }
   body { font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); }
-  .header { background:var(--surface); border-bottom:1px solid var(--border); padding:0 24px; height:56px; display:flex; align-items:center; justify-content:space-between; }
+  .header { background:var(--surface); border-bottom:1px solid var(--border); padding:8px 24px; min-height:56px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+  .header .hr { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; }
+  /* ds.css fixes the header height; here it must grow so the buttons are never cut off on a phone */
+  html body .header { height:auto !important; min-height:56px; padding:8px 12px !important; }
   .header h1 { font-size:1rem; } .header h1 span { color:var(--accent); }
   .hr { display:flex; gap:10px; align-items:center; font-size:0.75rem; color:var(--muted); }
   a.lb, button.lb { color:var(--muted); background:none; border:1px solid var(--border); padding:6px 12px; border-radius:8px; font-size:0.75rem; cursor:pointer; text-decoration:none; font-family:inherit; }
