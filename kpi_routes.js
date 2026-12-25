@@ -33,6 +33,10 @@ module.exports = function mountKpiRoutes(app, { db }) {
     try { res.json(await require('./lib/myWork').load(db)); } catch (err) { fail(res, err); }
   });
 
+  app.get('/api/admin/ops-report', async (req, res) => {
+    try { res.json(await require('./lib/opsReport').load(db)); } catch (err) { fail(res, err); }
+  });
+
   app.get('/api/admin/kpi', async (req, res) => {
     try {
       const now = new Date(), dates = kpi.daysBack(days(req), now), start = kpi.istStart(dates[0]);
