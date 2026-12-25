@@ -48,6 +48,7 @@
   <div class="hr"><span id="who"></span><a class="lb" href="/cc-crm.html">Call centre</a><a class="lb" href="/wa.html">WhatsApp</a><a class="lb" href="/">Home</a><button class="lb" onclick="logout()">Log out</button></div>
 </div>
 <div class="tabs" id="tabs">
+  <div class="tab" data-p="orderwise">Order-wise report</div>
   <div class="tab active" data-p="daily">Daily report</div>
   <div class="tab" data-p="scoreboard">Scoreboard</div>
   <div class="tab" data-p="funnel">Funnel & leads</div>
@@ -61,6 +62,7 @@
   <div class="tab" data-p="reports">ROI</div>
 </div>
 
+<div class="pane" id="p-orderwise"><div id="orderwiseMount"></div></div>
 <div class="pane active" id="p-daily"><div id="dayMount"></div><details style="margin:6px 16px 20px"><summary style="cursor:pointer;color:var(--ds-muted);font-size:0.875rem;padding:8px 0">Older detailed report (all dates, calls, channels)</summary><div id="reportMount"></div></details></div>
 <div class="pane" id="p-scoreboard"><div id="scoreboardMount"></div></div>
 <div class="pane" id="p-funnel"><div id="funnelMount"></div></div>
@@ -658,6 +660,8 @@ document.querySelectorAll('.tab').forEach(function (t) {
 <script src="/tower-ui.js"></script>
 <script src="/report-ui.js"></script>
 <script src="/day-report-ui.js"></script>
+<script src="/overview-ui.js"></script>
+<script src="/orderwise-ui.js"></script>
 <script src="/funnel-ui.js"></script>
 <script src="/channels-ui.js"></script>
 <script src="/scoreboard-ui.js"></script>
@@ -666,6 +670,7 @@ document.querySelectorAll('.tab').forEach(function (t) {
 (function () {
   var st = document.createElement('style'); st.textContent = '#p-funnel .fu,#p-channels .fu{margin:0}#p-scoreboard{padding:0}'; document.head.appendChild(st);
   DayReportUI.mount(document.getElementById('dayMount'));
+  OrderWiseUI.mount(document.getElementById('orderwiseMount'));
   ReportUI.mount(document.getElementById('reportMount'), {
     title: 'Daily report', team: 'all', teams: [{ v: 'all', l: 'All teams' }, { v: 'cc', l: 'Call centre' }, { v: 'inhouse', l: 'Aman (in-house)' }], excel: '/api/cc/funnel/download',
     openList: function (status, range, team) { location.href = '/api/cc/export?type=orders&cohort=1&status=' + status + '&from=' + range.from + '&to=' + range.to + '&scope=' + team; }

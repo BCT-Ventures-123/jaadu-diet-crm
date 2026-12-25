@@ -485,6 +485,7 @@
     var body;
     try { body = S.view === 'overall' ? viewOverall() : (S.view === 'aman' || S.view === 'cc') ? viewTeam(S.view) : S.view === 'ivr' ? viewIvr() : viewWhatsapp(); }
     catch (e) { body = '<div class="hm-err">This view could not be drawn: ' + esc(e.message) + '</div>'; }
+    if ($('overviewMount')) $('overviewMount').style.display = S.view === 'overall' ? '' : 'none';
     $('hm-root').innerHTML = h + '<div class="hm-sub">Dates ' + esc(S.from) + ' to ' + esc(S.to) + ' (India time), orders placed on those dates. Real COD tea orders only: test orders, orders under the minimum price and prepaid orders are left out. Older reports are under <b>More reports</b>.</div>' + body;
     [].forEach.call($('hm-root').querySelectorAll('[data-p]'), function (b) { b.onclick = function () { setPreset(b.dataset.p); load(); }; });
     [].forEach.call($('hm-root').querySelectorAll('[data-v]'), function (b) { b.onclick = function () { S.view = b.dataset.v; render(); }; });
@@ -512,7 +513,8 @@
   }
   setInterval(function () { if (!document.hidden && pane.classList.contains('active') && S.view === 'ivr') refreshLive(); }, 30000);
 
-  pane.innerHTML = '<div class="hm" id="hm-root"></div>';
+  pane.innerHTML = '<div id="overviewMount"></div><div class="hm" id="hm-root"></div>';
+  if (window.OverviewUI) window.OverviewUI.mount($('overviewMount'));
   tab.onclick = function () {
     document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
     document.querySelectorAll('.pane').forEach(function (x) { x.classList.remove('active'); });
@@ -521,7 +523,7 @@
 
   // Keep the tab bar short: Home, Call plan and Agents stay; every older report moves under "More reports".
   function regroup() {
-    var KEEP = ['home', 'plan', 'agents'], all = [].slice.call(tabsEl.querySelectorAll('.tab'));
+    var KEEP = ['home', 'orderwise', 'plan', 'agents'], all = [].slice.call(tabsEl.querySelectorAll('.tab'));
     var more = document.createElement('div'); more.className = 'tab'; more.id = 'tab-more'; more.textContent = 'More reports ▾'; tabsEl.appendChild(more);
     var menu = document.createElement('div'); menu.id = 'hm-menu'; document.body.appendChild(menu);
     all.forEach(function (x) {
