@@ -35,3 +35,9 @@ test('a report time only counts what had happened by then', () => {
   assert.equal(d.total.confirmed.n, 0);
   assert.match(w.toCsv(d), /#1,Fresh/);
 });
+
+test('old goes back 7 days; older open orders are only counted', () => {
+  const d = w.build([order(1, at('09:00', '2026-12-14')), order(2, at('09:00', '2026-12-12')), order(3, at('09:00', '2026-12-01'))], new Map(), opts);
+  assert.equal(d.old.orders, 1);
+  assert.equal(d.older_left_out, 2);
+});
