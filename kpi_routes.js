@@ -2,6 +2,7 @@
 const kpi = require('./lib/kpi');
 const channels = require('./lib/channelKpi');
 const overview = require('./lib/overview');
+const audit = require('./lib/reportAudit');
 
 const RANGES = { today: 1, '7d': 7, '30d': 30 };
 const CHECKLIST = [
@@ -35,7 +36,9 @@ module.exports = function mountKpiRoutes(app, { db }) {
         channels.whatsapp(db, start, now, now), channels.ivr(db, start, now, now), channels.heartbeat(db, now),
         db(`SELECT COUNT(*) FILTER (WHERE outcome = 'ALREADY_CONFIRMED')::int AS late FROM confirm_attempts WHERE at >= $1`, [start]),
       ]);
-      res.json({ from: dates[0], to: dates[dates.length - 1], ...kpi.combined(rows, marks, require('./lib/waBridge').langForState), late_duplicates: late[0].late, whatsapp, ivr, heartbeat });
+      const all = kpi.combined(rows, marks, require('./lib/waBridge').langForState);
+      const failures = [...audit.auditRows(rows), ...audit.auditAdmin(all), ...audit.auditWhatsApp(whatsapp), ...audit.auditIvr(ivr)];
+      res.json({ from: dates[0], to: dates[dates.length - 1], ...all, late_duplicates: late[0].late, whatsapp, ivr, heartbeat, audit: audit.summary(failures) });
     } catch (err) { fail(res, err); }
   });
 
@@ -50,6 +53,14 @@ module.exports = function mountKpiRoutes(app, { db }) {
         backup: await overview.lastBackup({}), ivr_heartbeat: await channels.heartbeat(db),
         rotation: CHECKLIST.map(([item, label]) => ({ item, label, done_at: done.get(item)?.done_at || null, done_by: done.get(item)?.done_by || null })),
       });
+    } catch (err) { fail(res, err); }
+  });
+  // The last stored run of the integrity checks, and a button to run them now.
+  app.get('/api/admin/audit', async (req, res) => {
+    try {
+      if (req.query.run === '1') return res.json(await audit.runAndStore(db));
+      const [last] = await db('SELECT data FROM report_audit_runs ORDER BY id DESC LIMIT 1');
+      res.json(last ? last.data : { ran_at: null, ok: null, results: [] });
     } catch (err) { fail(res, err); }
   });
   app.post('/api/admin/health/rotation', async (req, res) => {

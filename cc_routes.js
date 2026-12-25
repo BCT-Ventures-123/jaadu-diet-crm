@@ -1310,7 +1310,10 @@ module.exports = function mountCcRoutes(app, deps) {
   });
   // The DAY REPORT (owner 2026-12-17): one India day, fresh leads and backlog counted apart (lib/dayReport.js). ?date=YYYY-MM-DD, default today. Admin and Aman only.
   app.get('/api/cc/overview', inHouseOnly, async (req, res) => {
-    try { res.json(await require('./lib/overview').load(db)); } catch (err) { sendError(res, err); }
+    try {
+      const out = await require('./lib/overview').load(db), audit = require('./lib/reportAudit');
+      res.json({ ...out, audit: audit.summary(audit.auditOverview(out)) });
+    } catch (err) { sendError(res, err); }
   });
 
   // Order-wise day report (lib/orderWise.js): one row per order, at 12, 2, 5, 7 PM or the whole day; format=csv downloads it.
@@ -1326,8 +1329,8 @@ module.exports = function mountCcRoutes(app, deps) {
         res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="order-report-${date}${out.slot ? '-' + out.slot + 'h' : ''}.csv"`);
         return res.send(orderWise.toCsv(out));
       }
-      const { orders, ...summary } = out;
-      res.json(summary);
+      const { orders, ...summary } = out, audit = require('./lib/reportAudit');
+      res.json({ ...summary, audit: audit.summary(audit.auditOrderWise(out)) });
     } catch (err) { sendError(res, err); }
   });
 

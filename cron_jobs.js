@@ -738,7 +738,10 @@ cron.schedule('*/30 * * * *', exportLogisticsTracking);
 cron.schedule('*/2 * * * *', retryShopifyConfirmedTags);
 
 // Store the checkpoint numbers just after 12, 2, 5 and 6 PM India time, and watch the IVR keypress webhook (both read-only for orders).
-cron.schedule('2 12,14,17,18 * * *', () => require('./lib/kpi').snapshotAll(db).catch(e => console.error('[KPI] snapshot failed:', e.message)), { timezone: 'Asia/Kolkata' });
+cron.schedule('2 12,14,17,18 * * *', () => require('./lib/kpi').snapshotAll(db)
+  .then(() => require('./lib/reportAudit').runAndStore(db))
+  .then(run => { for (const r of run.results.filter(x => !x.ok)) console.error(`[AUDIT FAILED] ${r.report} ${r.range}: ${r.failures.slice(0, 3).map(f => f.check + ' ' + f.where + ' ' + f.detail).join(' | ')}`); })
+  .catch(e => console.error('[KPI] snapshot or audit failed:', e.message)), { timezone: 'Asia/Kolkata' });
 cron.schedule('*/15 * * * *', () => require('./lib/channelKpi').heartbeat(db).then(h => { if (h.alert) console.error(`[IVR ALERT] ${h.calls_2h} calls in 2 hours and no key press received: check the IVR webhook`); }).catch(e => console.error('[IVR] heartbeat check failed:', e.message)));
 // ============================================================
 // 10. SHOPIFY SYNC RETRY (cancel + address)
