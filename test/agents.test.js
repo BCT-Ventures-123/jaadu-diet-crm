@@ -50,13 +50,14 @@ test('recording webhook keeps no phone number and refuses a record without a cal
   assert.ok(!/9999999999|customer/.test(JSON.stringify(row.decision)));
 });
 
-test('WhatsApp advice: nothing on small samples; a clear language gap is suggested for approval', () => {
-  assert.equal(agents.waAdvice([{ template: 'm2_hi', sent: 20, confirmed: 9 }, { template: 'm2_en', sent: 20, confirmed: 1 }]).suggestions.length, 0);
-  const out = agents.waAdvice([{ template: 'm2_hi', sent: 200, confirmed: 30 }, { template: 'm2_en', sent: 200, confirmed: 20 }, { template: 'confirm', sent: 400, confirmed: 100 }]);
-  assert.deepEqual(out.suggestions.map(s => s.template), ['m2_hi']);
-  assert.match(out.suggestions[0].text, /15\.0% against 10\.0%/);
+test('WhatsApp advice: only confirmation messages are judged, and languages only through the same-states test', () => {
+  const stats = [{ template: 'confirm', sent: 400, confirmed: 100 }, { template: 'ofd_1', sent: 300, confirmed: 0 }, { template: 'ndr_1', sent: 300, confirmed: 0 },
+    { template: 'prepaid_confirm', sent: 300, confirmed: 0 }, { template: 'm2_hi', sent: 200, confirmed: 50 }, { template: 'm2_en', sent: 200, confirmed: 20 }, { template: 'm3_en', sent: 200, confirmed: 2 }];
+  assert.deepEqual(agents.waAdvice(stats).suggestions.map(s => s.template), ['m3_en']);
+  const ab = { verdict_confirmed_24h: 'regional is better (95% sure)', regional: { confirmed_24h_pct: 30 }, english: { confirmed_24h_pct: 20 } };
+  assert.match(agents.waAdvice(stats, ab).suggestions.at(-1).text, /regional 30\.0% against English 20\.0%/);
+  assert.equal(agents.waAdvice([], { verdict_confirmed_24h: 'no clear difference yet' }).suggestions.length, 0);
 });
-
 test('tiers: waiting callback, then before 2 PM, then new, then retry; finished and aged last', () => {
   const morning = at('22', '10:00'), after = at('22', '15:00');
   const tier = (o, now) => priority.tierOf({ created_at: at('22', '09:00'), attempts: 0, ...o }, now, 4).tier;
