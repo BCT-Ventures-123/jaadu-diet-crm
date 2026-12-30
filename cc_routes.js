@@ -192,7 +192,7 @@ module.exports = function mountCcRoutes(app, deps) {
       ? await db(`SELECT display_name, role FROM agents WHERE is_active = TRUE ORDER BY display_name`).catch(() => []) : [];
     res.json({
       agent: { display_name: req.agent.display_name, role: req.agent.role }, agents,
-      cancel_reasons: cfg.CANCEL_REASONS,
+      cancel_reasons: cfg.CANCEL_REASONS, callback_reasons: cfg.CALLBACK_REASONS,
       products: productsLib.PRODUCTS.map(p => ({ key: p.key, name: p.name })),
       risk_legend: riskConfig.legend,
       prepaid_amount: cfg.PREPAID_AMOUNT,
@@ -243,7 +243,8 @@ module.exports = function mountCcRoutes(app, deps) {
       // Only orders placed on or after the official calling start date (earlier ones were testing / the old sheet).
       // One owner per lead: a lead the IVR (or the WhatsApp wait) is holding is not shown to the call centre, so nobody calls what the IVR has. A person can still open one by order number: that takes it over.
       const rows = await db(`SELECT v.* FROM v_cc_fresh_leads v JOIN orders_master o ON o.id = v.id WHERE COALESCE(o.shopify_created_at, o.created_at) >= $1::timestamptz
-        AND NOT (COALESCE(o.lead_locked_by, '') IN ('IVR', 'WHATSAPP') AND COALESCE(o.lead_locked_at > NOW() - INTERVAL '15 minutes', FALSE))`, [cfg.CALLING_STARTED_ON + 'T00:00:00+05:30']);
+        AND NOT (COALESCE(o.lead_locked_by, '') IN ('IVR', 'WHATSAPP') AND COALESCE(o.lead_locked_at > NOW() - INTERVAL '15 minutes', FALSE))
+        AND ${require('./lib/queueGuard').notBlacklisted('o')}`, [cfg.CALLING_STARTED_ON + 'T00:00:00+05:30']);
       // Fast flow (lib/ccFlow.js): an order that already shows in Call now or in the Call centre backlog is not listed here a second time.
       try { const fl = await flowDb.lists(db, new Date()); if (fl.active) { const hide = new Set([...fl.live, ...fl.backlog].map(r => r.id)); for (let i = rows.length - 1; i >= 0; i--) if (hide.has(rows[i].id)) rows.splice(i, 1); } } catch (e) { console.error('[Flow] Fresh list not filtered:', e.message); }
       const withRisk = await attachRisk(db, rows);
@@ -266,7 +267,12 @@ module.exports = function mountCcRoutes(app, deps) {
   });
 
   app.get('/api/cc/callbacks', async (req, res) => {
-    try { res.json(await db('SELECT * FROM v_cc_scheduled_callbacks')); } catch (err) { sendError(res, err); }
+    // Late callbacks stay on this list (the old view dropped a callback the moment its time passed, so nobody saw it was missed). Oldest first.
+    try {
+      res.json(await db(`SELECT o.id, o.order_name, o.customer_name, o.customer_phone, o.shipping_address1, o.shipping_city, o.shipping_zip, o.total_price, o.call_attempts, o.callback_at, o.callback_note
+          FROM orders_master o WHERE o.assigned_to = 'CC' AND o.confirmation_status = 'pending' AND o.order_status = 'new' AND COALESCE(o.dnc, FALSE) = FALSE AND o.callback_at IS NOT NULL
+           AND ${require('./lib/queueGuard').notBlacklisted('o')} ORDER BY o.callback_at ASC LIMIT 500`));
+    } catch (err) { sendError(res, err); }
   });
 
   // ---------------------------------------------------------------- FAST FLOW (Call now + Call centre backlog, lib/ccFlow.js)
@@ -376,6 +382,10 @@ module.exports = function mountCcRoutes(app, deps) {
       const { order_id, disposition, reason_code, callback_at, new_address } = req.body || {};
       const note = clean(req.body?.notes);
       const agent = req.agent;
+      if (agent.role === 'agent' && String(process.env.CERTIFICATION_GATE_ENABLED || '').toLowerCase() === 'true') {
+        const me = await dbOne('SELECT is_certified FROM agents WHERE id = $1', [agent.id]);
+        if (!me || !me.is_certified) throw new HttpError(403, 'Pass the calling certification quiz before saving call results');
+      }
       if (!UUID_RE.test(String(order_id))) throw new HttpError(400, 'Invalid order_id');
       if (!cfg.CALL_DISPOSITIONS.includes(disposition)) throw new HttpError(400, `Invalid disposition: ${disposition}`);
 
@@ -389,6 +399,7 @@ module.exports = function mountCcRoutes(app, deps) {
         cancelReasonText = cfg.CANCEL_REASONS[reason_code] + (note ? `: ${note}` : '');
       }
       if (disposition === 'callback') {
+        if (String(process.env.CALLBACK_REASON_REQUIRED || 'true').toLowerCase() !== 'false' && !Object.prototype.hasOwnProperty.call(cfg.CALLBACK_REASONS, String(reason_code))) throw new HttpError(400, 'Refresh this page, then tap why the customer wants a callback');
         const v = validateCallback(callback_at);
         if (!v.ok) throw new HttpError(400, v.error);
         callbackWhen = v.when;
@@ -430,7 +441,11 @@ module.exports = function mountCcRoutes(app, deps) {
 
         const base = `assigned_agent = $2, call_attempts = call_attempts + 1, last_call_at = NOW(),
                       lead_locked_by = NULL, lead_locked_at = NULL`;
-        const clearCb = disposition === 'callback' ? '' : ', callback_at = NULL, callback_note = NULL';
+        // A Cancel or Change-address tap (IVR / WhatsApp) stays an urgent callback until someone actually reaches the customer: a missed call only pushes it 2 hours on.
+        const asked = "(callback_note LIKE 'IVR: customer%' OR callback_note LIKE 'WhatsApp: customer%')";
+        const clearCb = disposition === 'callback' ? ''
+          : disposition === 'dnp' ? `, callback_at = CASE WHEN ${asked} THEN NOW() + INTERVAL '2 hours' END, callback_note = CASE WHEN ${asked} THEN callback_note END`
+          : ', callback_at = NULL, callback_note = NULL';
 
         switch (disposition) {
           case 'confirmed':
@@ -2133,7 +2148,7 @@ module.exports = function mountCcRoutes(app, deps) {
   app.get('/api/cc/ivr/provider-sample', async (req, res) => {
     try {
       ivrAdmin(req); const ip = require('./lib/ivrProvider'), r = await ip.fetchPage({ apiKey: ip.settings().apiKey, cursors: { dialer: '0' } });
-      const mask = (v) => JSON.parse(JSON.stringify(v).replace(/\d{10,12}/g, x => '*'.repeat(x.length - 3) + x.slice(-3)));
+      const mask = (v) => JSON.parse(JSON.stringify(v).replace(/https?:[^"]+/g, '(link hidden)').replace(/\d{10,12}/g, x => '*'.repeat(x.length - 3) + x.slice(-3)));
       res.json({ ok: r.ok, message: r.message || null, sync_on: ip.settings().on, key_set: !!ip.settings().apiKey, field_names: r.keys || [], records_in_page: r.total_raw, read_ok: (r.records || []).length, next_cursor: r.next, has_more: r.more, sample: mask(r.raw || []), normalized_sample: mask((r.records || []).slice(0, 3)) });
     } catch (err) { sendError(res, err); }
   });

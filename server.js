@@ -243,6 +243,9 @@ if (nineance.configured()) {
 
 // Ship gate phase 1 (read-only lists, alerts, holiday list); /api/admin/ship-gate/* is admin-only via cc_routes.
 require('./ship_gate_routes')(app, { db, dbOne });
+// Call quality, coaching and the agent control room (admin-only and login-only through the cc_routes guards above).
+require('./qa_routes')(app, { db });
+require('./agent_os_routes')(app, { db });
 
 // Static files come after cc_routes so its page guard protects the CRM pages.
 app.use(express.static(path.join(__dirname, 'public')));
@@ -818,7 +821,7 @@ app.post('/webhook/shopify/order-created', async (req, res) => {
 app.post('/webhook/courier/status', async (req, res) => {
   try {
     const token = req.headers['x-api-key'];
-    if (process.env.SHIPROCKET_WEBHOOK_TOKEN && token !== process.env.SHIPROCKET_WEBHOOK_TOKEN) {
+    if (!process.env.SHIPROCKET_WEBHOOK_TOKEN || token !== process.env.SHIPROCKET_WEBHOOK_TOKEN) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 

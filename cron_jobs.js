@@ -682,6 +682,40 @@ async function amanRoleTick() {
 }
 cron.schedule('*/5 * * * *', amanRoleTick);
 
+// Call audit and its helpers. Each does nothing unless its switch is on (lib/agentOs.js).
+const agentOs = require('./lib/agentOs');
+let qaBusy = false;
+const safely = (name, fn) => async () => { try { await fn(); } catch (e) { console.error('[' + name + ']', e.message); } };
+cron.schedule('*/15 0-3 * * *', safely('QA', async () => {
+  if (qaBusy || !agentOs.on(process.env.AUDIO_QA_ENABLED)) return;
+  qaBusy = true;
+  try {
+    await agentOs.markSkips(db);
+    if (await agentOs.registryOn(db, 'audit.fatal_flagger')) await agentOs.flagShortConfirms(db);
+    await agentOs.transcribeIvr(db, { limit: 10 });
+    const r = await agentOs.runBatch(db, require('./lib/nineance').createClient({}), { limit: 10 });
+    if (r.found) console.log('[QA]', JSON.stringify(r));
+    await agentOs.heartbeat();
+  } finally { qaBusy = false; }
+}), { timezone: 'Asia/Kolkata' });
+cron.schedule('30 8 * * *', safely('Coaching', async () => {
+  if (!agentOs.on(process.env.AUDIO_QA_ENABLED) || !(await agentOs.registryOn(db, 'training.coaching_cards'))) return;
+  const coach = require('./lib/coachingEngine');
+  console.log('[Coaching]', JSON.stringify(await coach.generateCards(db)));
+  if (await agentOs.registryOn(db, 'training.clip_librarian')) await coach.nominateClips(db);
+}), { timezone: 'Asia/Kolkata' });
+cron.schedule('0 6 * * *', safely('Links', async () => {
+  if (!agentOs.on(process.env.WA_LINK_AUDIT_ENABLED) || !(await agentOs.registryOn(db, 'channels.link_auditor'))) return;
+  const r = await require('./lib/waLinkAuditor').run(db);
+  console.log('[Links] checked ' + r.checked + ', problems ' + r.problems);
+}), { timezone: 'Asia/Kolkata' });
+// Uptime heartbeat: only after the web server answers its own health check.
+cron.schedule('*/5 * * * *', safely('Heartbeat', async () => {
+  if (!process.env.UPTIME_PING_URL) return;
+  const r = await fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health', { signal: AbortSignal.timeout(8000) });
+  if (r.ok) await agentOs.heartbeat();
+}));
+
 // Every minute: IVR calls (only when IVR_MODE=on, inside the 6-9 AM and 6-11 PM windows, up to IVR_DAILY_CAP calls a day). Runs on the worker only.
 async function ivrTick() {
   try {

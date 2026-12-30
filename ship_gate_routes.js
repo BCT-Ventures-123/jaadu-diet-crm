@@ -14,7 +14,7 @@ module.exports = function mountShipGate(app, { db, dbOne }) {
   const slim = (o) => ({
     order_name: o.order_name, customer_name: o.customer_name, customer_phone: o.customer_phone, address: gate.addressText(o), city: o.shipping_city, state: o.shipping_province, zip: o.shipping_zip,
     product: gate.itemsText(o.line_items), total_price: Number(o.total_price) || 0, collect: gate.collectAmount(o), payment: o.prepaid ? 'Prepaid' : 'COD', team: o.assigned_to,
-    ready_at: o.ready_at, due: o.due, ship_status: o.ship_status || null, reasons: o.reasons || [], reason_text: o.reason_text || [], awb: o.awb_number || null, courier: o.courier_name || null,
+    ready_at: o.ready_at, due: o.due, ship_status: o.ship_status || null, hold: o.hold || null, reasons: o.reasons || [], reason_text: o.reason_text || [], awb: o.awb_number || null, courier: o.courier_name || null,
   });
 
   app.get('/api/admin/ship-gate', async (req, res) => {
@@ -51,7 +51,7 @@ module.exports = function mountShipGate(app, { db, dbOne }) {
     try {
       const list = ['ready', 'chase', 'blocked', 'wrong'].includes(req.query.list) ? req.query.list : 'ready';
       const rows = (await snapshot()).r[list].map(slim);
-      const cols = [['order_name', 'Order'], ['ship_status', 'Status'], ['due', 'Ship by'], ['payment', 'Payment'], ['collect', 'Collect on delivery'], ['total_price', 'Order total'],
+      const cols = [['order_name', 'Order'], ['hold', 'Check'], ['ship_status', 'Status'], ['due', 'Ship by'], ['payment', 'Payment'], ['collect', 'Collect on delivery'], ['total_price', 'Order total'],
         ['customer_name', 'Customer'], ['customer_phone', 'Phone'], ['address', 'Address'], ['city', 'City'], ['state', 'State'], ['zip', 'Pincode'], ['product', 'Product and quantity'],
         ['reason_text', 'Reason'], ['awb', 'AWB']];
       const body = [cols.map(c => csvCell(c[1])).join(',')].concat(rows.map(r => cols.map(c => csvCell(Array.isArray(r[c[0]]) ? r[c[0]].join('; ') : r[c[0]])).join(','))).join('\r\n');
