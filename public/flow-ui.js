@@ -2,7 +2,9 @@
    Adds two tabs: "Call now" (new orders with their order time, the next call and a live countdown) and "Call centre backlog" (everything still open after 2 calls, the next day, or the 6:30 PM sweep).
    Nothing is shown while the flow is off or outside its dates. The phone link records the dial before it rings, so the admin report knows when each call started. */
 (function () {
-  var TZ = 'Asia/Kolkata', STATE = null, TIMER = null, MANUAL = false, AUTOSWITCHED = false;
+  var AMAN = /aman/i.test(location.pathname), TZ = 'Asia/Kolkata', STATE = null, TIMER = null, MANUAL = false, AUTOSWITCHED = false, DAY = '';   // DAY: order date picked on Aman's By date tab
+  function dayKey(d) { return new Date(d.order_at || d.created_at).toLocaleDateString('en-CA', { timeZone: TZ }); }
+  function dayName(k) { return new Date(k + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short' }); }
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function hm(s) { return s ? new Date(s).toLocaleTimeString('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: true }) : '—'; }
@@ -19,7 +21,8 @@
     '.fw-cd.soon{background:rgba(245,158,11,.2);color:var(--ds-warn-ink)}.fw-cd.late{background:rgba(239,68,68,.2);color:var(--ds-danger)}' +
     '.fw-step{display:inline-block;border-radius:6px;padding:2px 8px;font-size:0.75rem;font-weight:800;background:var(--ds-brand);color:#04170f}' +
     '.fw-why{display:inline-block;border-radius:6px;padding:2px 8px;font-size:0.75rem;font-weight:700;background:var(--ds-surface-2);color:var(--ds-muted);border:1px solid var(--ds-border)}' +
-    '.fw-lock{font-size:0.75rem;color:var(--ds-warn-ink);font-weight:700}';
+    '.fw-lock{font-size:0.75rem;color:var(--ds-warn-ink);font-weight:700}' +
+    '.fw-day{font-size:0.75rem;font-weight:700;color:var(--ds-muted);display:inline-flex;align-items:center;gap:6px;margin-left:auto}.fw-day select{min-height:36px;padding:4px 8px;border-radius:8px;border:1px solid var(--ds-border);background:var(--ds-surface-2);color:var(--ds-text);font:inherit;font-size:0.875rem}';
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
   function build() {
@@ -39,7 +42,14 @@
       '<div class="table-wrap"><table>' + head + '<tbody id="flowNowBody"></tbody></table></div>');
     pane('flowback', '<div id="flowBanner2"></div><div class="toolbar"><span class="toolbar-info" id="flowBackInfo">Loading…</span><button class="btn-refresh" onclick="FlowUI.refresh()">Refresh</button></div>' +
       '<div class="table-wrap"><table>' + head.replace('<th>Next</th><th>Timer</th>', '<th>Why here</th><th>Callback</th>') + '<tbody id="flowBackBody"></tbody></table></div>');
-    [tNow, tBack].forEach(function (t) {
+    var mine = [tNow, tBack];
+    if (AMAN) {
+      mine.push(tab('flowday', 'By date', 'flowTabDay'));
+      pane('flowday', '<div class="toolbar"><span class="toolbar-info" id="flowDayInfo">Loading…</span><label class="fw-day">Order date <select id="flowDaySel"></select></label><button class="btn-refresh" onclick="FlowUI.refresh()">Refresh</button></div>' +
+        '<div class="table-wrap"><table>' + head.replace('<th>Next</th><th>Timer</th>', '<th>Last call</th><th>Callback</th>') + '<tbody id="flowDayBody"></tbody></table></div>');
+      $('flowDaySel').addEventListener('change', function () { DAY = this.value; render(); });
+    }
+    mine.forEach(function (t) {
       t.addEventListener('click', function () {
         MANUAL = true;
         document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
@@ -48,7 +58,7 @@
       });
     });
     // the other tabs must also hide our panes (the pages' own handlers only know their own tabs)
-    document.querySelectorAll('.tab').forEach(function (t) { if (t.id === 'flowTabNow' || t.id === 'flowTabBack') return; t.addEventListener('click', function () { MANUAL = true; $('tab-flownow').classList.remove('active'); $('tab-flowback').classList.remove('active'); $('flowTabNow').classList.remove('active'); $('flowTabBack').classList.remove('active'); }); });
+    document.querySelectorAll('.tab').forEach(function (t) { if (mine.indexOf(t) >= 0) return; t.addEventListener('click', function () { MANUAL = true; mine.forEach(function (m) { m.classList.remove('active'); $('tab-' + m.getAttribute('data-tab')).classList.remove('active'); }); }); });
     return true;
   }
 
@@ -64,9 +74,10 @@
   function render() {
     if (!STATE || !build()) return;
     var on = !!STATE.active;
-    $('flowTabNow').style.display = on ? '' : 'none'; $('flowTabBack').style.display = on ? '' : 'none';
-    if (!on) { ['flownow', 'flowback'].forEach(function (k) { $('tab-' + k).classList.remove('active'); }); return; }
-    if (window.CRMX) { CRMX.register(STATE.live); CRMX.register(STATE.backlog); }
+    $('flowTabNow').style.display = on ? '' : 'none'; $('flowTabBack').style.display = on ? '' : 'none'; if (AMAN) $('flowTabDay').style.display = on ? '' : 'none';
+    if (!on) { ['flownow', 'flowback', 'flowday'].forEach(function (k) { if ($('tab-' + k)) $('tab-' + k).classList.remove('active'); }); return; }
+    if (window.CRMX) { CRMX.register(STATE.live); CRMX.register(STATE.backlog); CRMX.register(STATE.by_date || []); }
+    if (AMAN) renderDay();
     $('flowTabNowN').textContent = STATE.live.length; $('flowTabBackN').textContent = STATE.backlog.length;
     var b = STATE.banner ? '<div class="fw-banner">' + esc(STATE.banner.text) + '</div>' : '';
     $('flowBanner').innerHTML = b; $('flowBanner2').innerHTML = b;
@@ -86,6 +97,24 @@
     tick();
     // the last 30 minutes: work only the backlog (switch once, the agent can still go back)
     if (STATE.banner && STATE.banner.mode === 'backlog_only' && !MANUAL && !AUTOSWITCHED) { AUTOSWITCHED = true; $('flowTabBack').click(); MANUAL = false; }
+  }
+
+  // Aman's By date tab: pick an order date, work that day's open orders (both teams).
+  function renderDay() {
+    var all = STATE.by_date || [], perDay = {};
+    all.forEach(function (d) { var k = dayKey(d); perDay[k] = (perDay[k] || 0) + 1; });
+    if (DAY && !perDay[DAY]) DAY = '';                                  // the picked date is finished
+    var opts = '<option value="">Pick a date</option>' + Object.keys(perDay).sort().reverse().map(function (k) { return '<option value="' + k + '">' + esc(dayName(k)) + ' (' + perDay[k] + ' open)</option>'; }).join('');
+    var sel = $('flowDaySel');
+    if (sel.getAttribute('data-opts') !== opts) { sel.innerHTML = opts; sel.setAttribute('data-opts', opts); }   // untouched when nothing changed, so an open list does not close
+    sel.value = DAY;
+    var rows = DAY ? all.filter(function (d) { return dayKey(d) === DAY; }) : [];
+    $('flowTabDayN').textContent = rows.length;
+    $('flowDayInfo').textContent = DAY ? rows.length + ' open order(s) from ' + dayName(DAY) + ' · never called first' : 'Pick an order date to see its open orders';
+    $('flowDayBody').innerHTML = rows.length ? rows.map(function (d) {
+      return '<tr>' + common(d) + '<td>' + (d.flow_last_call_at ? esc(fmt(d.flow_last_call_at)) : 'never') + (d.owner_team === 'cc' ? '<div class="sub-text">call centre order</div>' : '') + '</td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' : '—') + '</td>' +
+        '<td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
+    }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">' + (DAY ? 'Nothing left for this date' : 'Pick a date above') + '</div></div></td></tr>';
   }
 
   function tick() {

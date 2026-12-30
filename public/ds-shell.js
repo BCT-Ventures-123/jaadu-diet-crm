@@ -18,8 +18,9 @@
   ];
   // Call-centre fast flow (public/flow-ui.js adds these two tabs; they are hidden while the flow is off). Call centre: first in Work. Aman: after his own lists, so Work still opens on Leads to call.
   var FLOWKEYS = ['flownow', 'flowback'], FLOWTABS = [['flownow', 'Call now'], ['flowback', 'Retry queue']];
+  if (PAGE === 'aman') { FLOWKEYS.push('flowday'); FLOWTABS.push(['flowday', 'By date']); }
   NAV[0].tabs = PAGE === 'cc' ? FLOWTABS.concat(NAV[0].tabs) : NAV[0].tabs.concat(FLOWTABS);
-  NAV[0].badge = NAV[0].badge.concat(FLOWKEYS);
+  NAV[0].badge = NAV[0].badge.concat(['flownow', 'flowback']);
   var nav, sub, tries = 0, landed = false;
   function tab(k) { return document.querySelector('.tab[data-tab="' + k + '"]'); }
   // Aman works only his daily leads (owner 2026-12-17): the call-centre backlog is not his, except on Saturday when the call centre is off.
