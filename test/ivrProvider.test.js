@@ -55,6 +55,9 @@ test('sync: off does nothing; on reads pages, stores each record once, advances 
   assert.equal(r.stored, 3); assert.equal(r.pages, 2); assert.equal(r.cursor, '103');
   assert.equal(db.log.filter(l => /INSERT INTO ivr_provider_calls/.test(l.sql)).length, 3);        // the junk record is ignored
   const cursors = db.log.filter(l => /INSERT INTO ivr_flags/.test(l.sql)).map(l => l.p[0]); assert.deepEqual(cursors, ['102', '103']);
+  const first = fakeDb({ "FROM ivr_flags": () => [] }); let asked;
+  await ip.sync(first, new Date(), { env, http: { post: async (u, body) => { asked = body.last_dialer_log_id; return { status: 200, data: { status: 200, dialer_logs: [] } }; } } });
+  assert.equal(asked, '1', 'a first run walks the history instead of jumping to the newest rows');
   const dup = fakeDb({ "FROM ivr_flags": () => [], 'INSERT INTO ivr_provider_calls': () => [] });   // the same records again: stored once
   assert.equal((await ip.sync(dup, new Date(), { env, http: http([{ status: 200, dialer_logs: [rec({ id: 101 })], next_dialer_log_id: 101, has_more: {} }]) })).stored, 0);
 });
