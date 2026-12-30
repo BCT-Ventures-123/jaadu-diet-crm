@@ -4,19 +4,20 @@ const { planPrepaidSync, syncPrepaidToShopify, mergeTags } = require('../lib/sho
 
 const codOrder = { id: 1, financial_status: 'pending', fulfillment_status: null, cancelled_at: null, total_price: '667.00', currency: 'INR', tags: 'fastrr, high', note: null };
 
-test('full mode marks the whole COD total paid and notes the waived COD fee', () => {
-  const p = planPrepaidSync(codOrder, { paid: 599, paymentId: 'pay_1', mode: 'full' });
-  assert.equal(p.transaction.amount, '667.00');
-  assert.equal(p.transaction.kind, 'sale');
-  assert.match(p.note, /COD fee Rs 68\.00 waived/);
+test('an unpaid COD order is planned to be marked paid, with the COD fee noted and the tags kept', () => {
+  const p = planPrepaidSync({ ...codOrder, shipping_lines: [{ price: '68.00' }] }, { paid: 599, paymentId: 'pay_1', mode: 'full' });
+  assert.equal(p.needsPayment, true);
+  assert.equal(p.codFee, 68);
+  assert.equal(p.paid, 599);
+  assert.match(p.note, /COD fee Rs 68\.00 adjusted/);
   assert.match(p.tags, /prepaid-razorpay/);
   assert.match(p.tags, /fastrr/);
 });
 
-test('exact mode records only what was received', () => {
-  const p = planPrepaidSync(codOrder, { paid: 599, paymentId: 'pay_1', mode: 'exact' });
-  assert.equal(p.transaction.amount, '599.00');
-  assert.doesNotMatch(p.note, /waived/);
+test('no shipping charge means no COD fee line in the note', () => {
+  const p = planPrepaidSync(codOrder, { paid: 599, paymentId: 'pay_1' });
+  assert.equal(p.codFee, 0);
+  assert.doesNotMatch(p.note, /COD fee/);
 });
 
 test('skips cancelled and fulfilled Shopify orders', () => {
@@ -46,12 +47,14 @@ function fakeHttp(order) {
 }
 const base = { store: 'x.myshopify.com', token: 't', apiVersion: '2024-10', shopifyOrderId: 1, paid: 599, paymentId: 'pay_1', mode: 'full' };
 
-test('sync posts the payment, then tags the order', async () => {
+test('sync marks the order paid through GraphQL, then tags it', async () => {
   const http = fakeHttp(codOrder);
   const r = await syncPrepaidToShopify({ ...base, http });
   assert.equal(r.status, 'synced');
-  assert.deepEqual(http.calls.map(c => c[0]), ['get', 'get', 'post', 'put']);
-  assert.match(http.calls[2][1], /\/orders\/1\/transactions\.json$/);
+  assert.deepEqual(http.calls.map(c => c[0]), ['get', 'post', 'put']);
+  assert.match(http.calls[1][1], /graphql\.json$/);
+  assert.match(http.calls[1][2].query, /orderMarkAsPaid/);
+  assert.match(http.calls[2][2].order.tags, /prepaid-razorpay/);
 });
 
 test('dry run never writes', async () => {

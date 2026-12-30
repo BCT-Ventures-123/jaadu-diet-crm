@@ -4,8 +4,8 @@ const ip = require('../lib/ivrProvider');
 
 const rec = (o = {}) => ({ id: 78901, dialer_id: 0, dialer_name: '', customer_no: '09876543210', call_time: '2026-11-27 08:54:30', call_duration: 45, call_status: 'answered', dtmf_input: '1', attempts: 1, ...o });
 
-test('settings: off by default, on only when asked, the key is read but never exposed here', () => {
-  assert.equal(ip.settings({}).on, false); assert.equal(ip.settings({ IVR_PROVIDER_SYNC: 'on', IVR_API_KEY: 'k' }).on, true); assert.equal(ip.settings({ IVR_PROVIDER_SYNC: ' "ON" ' }).on, true); assert.equal(ip.settings({ IVR_PROVIDER_SYNC: 'maybe' }).on, false);
+test('settings: on by default, off when asked, the key is read but never exposed here', () => {
+  assert.equal(ip.settings({}).on, true); assert.equal(ip.settings({ IVR_PROVIDER_SYNC: 'off' }).on, false); assert.equal(ip.settings({ IVR_PROVIDER_SYNC: 'on', IVR_API_KEY: 'k' }).on, true); assert.equal(ip.settings({ IVR_PROVIDER_SYNC: ' "ON" ' }).on, true); assert.equal(ip.settings({ IVR_PROVIDER_SYNC: 'maybe' }).on, false);
 });
 
 test('normalize: the documented fields, the India-time call time, a ten digit phone', () => {
@@ -47,7 +47,7 @@ const http = (pages) => { let i = 0; return { post: async () => { const r = page
 
 test('sync: off does nothing; on reads pages, stores each record once, advances the cursor, then matches', async () => {
   ip._reset();
-  assert.deepEqual(await ip.sync(fakeDb(), new Date(), { env: {}, http: http([]) }), { skipped: 'off' });
+  assert.deepEqual(await ip.sync(fakeDb(), new Date(), { env: { IVR_PROVIDER_SYNC: 'off' }, http: http([]) }), { skipped: 'off' });
   const env = { IVR_PROVIDER_SYNC: 'on', IVR_API_KEY: 'k' };
   const db = fakeDb({ "FROM ivr_flags": () => [{ value: '100' }], 'INSERT INTO ivr_provider_calls': () => [{ provider_log_id: 'x' }] });
   const pages = [{ status: 200, dialer_logs: [rec({ id: 101 }), rec({ id: 102 }), { junk: true }], next_dialer_log_id: 102, has_more: { dialer_logs: true } }, { status: 200, dialer_logs: [rec({ id: 103 })], next_dialer_log_id: 103, has_more: { dialer_logs: false } }];
