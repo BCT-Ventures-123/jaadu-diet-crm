@@ -285,7 +285,7 @@ module.exports = function mountCcRoutes(app, deps) {
       const asked = String(req.query.team || '').trim().toLowerCase();
       const team = req.agent.role === 'agent' ? 'cc' : req.agent.role === 'aman' ? 'aman' : (asked === 'cc' || asked === 'aman' ? asked : null);
       const out = await flowDb.lists(db, new Date(), process.env, team);
-      res.json({ ...out, live: await shapeFlowRows(out.live), backlog: await shapeFlowRows(out.backlog) });
+      res.json({ ...out, live: await shapeFlowRows(out.live), backlog: await shapeFlowRows(out.backlog), ...(out.by_date ? { by_date: await shapeFlowRows(out.by_date) } : {}) });
     } catch (err) { sendError(res, err); }
   });
   app.post('/api/cc/flow/dial', async (req, res) => {
