@@ -112,6 +112,28 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
     return h;
   }
 
+  // ---------------------------------------------------------------- callback reason (one tap) and Enter to save
+  window.ReasonChips = {
+    render: function (el, reasons) {
+      el.setAttribute('data-value', '');
+      el.innerHTML = Object.keys(reasons || {}).map(function (k) { return '<button type="button" data-why="' + esc(k) + '" aria-pressed="false">' + esc(reasons[k]) + '</button>'; }).join('');
+      el.onclick = function (e) {
+        var b = e.target.closest('[data-why]'); if (!b) return;
+        el.setAttribute('data-value', b.getAttribute('data-why'));
+        el.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      };
+    },
+    value: function (el) { return el.getAttribute('data-value') || ''; },
+  };
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    var open = document.querySelector('.xm-bg.on, .modal-overlay.active');
+    var tag = (e.target && e.target.tagName) || '';
+    if (!open || tag === 'BUTTON' || tag === 'SELECT' || tag === 'A' || tag === 'TEXTAREA') return;
+    var go = open.querySelector('#xmGo, #mSubmit');
+    if (go && !go.disabled && !/cancel order|do not call/i.test(go.textContent)) { e.preventDefault(); go.click(); }
+  });
+
   // ---------------------------------------------------------------- modal
   var CFG = {
     confirmed: { t: 'Confirm order', m: 'Confirm this order?', c: 'g', b: 'Yes, confirm' },
@@ -131,7 +153,7 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
   modal.className = 'xm-bg';
   modal.innerHTML = '<div class="xm"><h3 id="xmT"></h3><div id="xmMsg" class="msg" style="display:none"></div>' +
     '<div id="xmRF" style="display:none"><label>Cancel reason *</label><select id="xmR"></select></div>' +
-    '<div id="xmCF" style="display:none"><label>Call back on *</label><input type="datetime-local" id="xmC"></div>' +
+    '<div id="xmCF" style="display:none"><label>Why a callback? *</label><div class="why-chips" id="xmW"></div><label>Call back on *</label><input type="datetime-local" id="xmC"></div>' +
     '<div id="xmAF" style="display:none"><label>Correct house / street address * <span style="text-transform:none;font-weight:500">(replaces the first address line)</span></label><textarea id="xmA" placeholder="e.g. Flat 402, Shreyas Tower, Link Road"></textarea>' +
       '<label style="display:flex;gap:8px;align-items:center;text-transform:none;font-weight:600;color:var(--ds-text)"><input type="checkbox" id="xmAC" style="width:auto"> Also confirm the order after saving the address</label></div>' +
     '<div id="xmLF" style="display:none"><div class="lk" id="xmL"></div><div class="xnote" id="xmLI"></div></div>' +
@@ -163,7 +185,7 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
     var m = $('xmMsg'); m.style.display = c.m ? 'block' : 'none'; m.textContent = c.m || ''; m.style.background = col[2]; m.style.color = col[0];
     $('xmRF').style.display = c.reason ? 'block' : 'none';
     $('xmR').innerHTML = '<option value="">Select a reason…</option>' + Object.keys(META.cancel_reasons).map(function (k) { return '<option value="' + esc(k) + '">' + esc(META.cancel_reasons[k]) + '</option>'; }).join('');
-    $('xmCF').style.display = c.cb ? 'block' : 'none'; $('xmC').value = '';
+    $('xmCF').style.display = c.cb ? 'block' : 'none'; $('xmC').value = ''; window.ReasonChips.render($('xmW'), META.callback_reasons);
     $('xmAF').style.display = c.addr ? 'block' : 'none'; $('xmAC').checked = false;
     $('xmA').value = c.addr && lead ? (lead.shipping_address1 || '') : '';
     if (c.addr && lead) { m.style.display = 'block'; m.textContent = 'Current address: ' + (fullAddr(lead) || '—'); }
@@ -199,6 +221,8 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
       if (cur.action === 'callback') {
         var v = $('xmC').value; if (!v) throw new Error('Pick a callback date and time');
         body.callback_at = new Date(v).toISOString();
+        body.reason_code = window.ReasonChips.value($('xmW'));
+        if (!body.reason_code) throw new Error('Tap why the customer wants a callback');
       }
       if (cur.action === 'escalated' && !notes) throw new Error('Add a note for the escalation');
       var d = await api('/api/cc/lead/disposition', body);

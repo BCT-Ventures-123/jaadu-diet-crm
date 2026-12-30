@@ -91,7 +91,7 @@
     }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Call now is clear</div>' + (STATE.backlog.length ? 'Work the Retry queue now (' + STATE.backlog.length + ' waiting). New orders appear here the moment they arrive.' : 'New orders appear here the moment they arrive.') + '</div></td></tr>';
     $('flowBackInfo').textContent = STATE.backlog.length + ' open order(s) · all calls done, older than 24 hours, or left at closing time · first and second calls on top, newest first · ' + new Date().toLocaleTimeString();
     $('flowBackBody').innerHTML = STATE.backlog.length ? STATE.backlog.map(function (d) {
-      return '<tr>' + common(d) + '<td><span class="fw-why">' + esc(WHY[d.flow.reason] || d.flow.reason) + '</span></td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' : '—') + '</td>' +
+      return '<tr>' + common(d) + '<td><span class="fw-why">' + esc(WHY[d.flow.reason] || d.flow.reason) + '</span></td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' + (Date.now() - new Date(d.callback_at).getTime() > 900000 ? ' <b class="cb-late-tag">Overdue</b>' : '') : '—') + '</td>' +
         '<td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
     }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">Retry queue is clear</div></div></td></tr>';
     tick();
@@ -112,7 +112,7 @@
     $('flowTabDayN').textContent = rows.length;
     $('flowDayInfo').textContent = DAY ? rows.length + ' open order(s) from ' + dayName(DAY) + ' · never called first' : 'Pick an order date to see its open orders';
     $('flowDayBody').innerHTML = rows.length ? rows.map(function (d) {
-      return '<tr>' + common(d) + '<td>' + (d.flow_last_call_at ? esc(fmt(d.flow_last_call_at)) : 'never') + (d.owner_team === 'cc' ? '<div class="sub-text">call centre order</div>' : '') + '</td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' : '—') + '</td>' +
+      return '<tr>' + common(d) + '<td>' + (d.flow_last_call_at ? esc(fmt(d.flow_last_call_at)) : 'never') + (d.owner_team === 'cc' ? '<div class="sub-text">call centre order</div>' : '') + '</td><td>' + (d.callback_at ? '<span class="badge badge-purple">' + esc(fmt(d.callback_at)) + '</span>' + (Date.now() - new Date(d.callback_at).getTime() > 900000 ? ' <b class="cb-late-tag">Overdue</b>' : '') : '—') + '</td>' +
         '<td>' + (d.flow_attempts || 0) + '</td>' + mid(d) + tail(d) + '</tr>';
     }).join('') : '<tr><td colspan="10"><div class="empty-state"><div class="empty-title">' + (DAY ? 'Nothing left for this date' : 'Pick a date above') + '</div></div></td></tr>';
   }

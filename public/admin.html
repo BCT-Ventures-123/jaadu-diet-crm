@@ -684,6 +684,7 @@ document.querySelectorAll('.tab').forEach(function (t) {
 <script src="/channels-ui.js"></script>
 <script src="/scoreboard-ui.js"></script>
 <script src="/ops-ui.js"></script>
+<script src="/quality-ui.js"></script>
 <script>
 (function () {
   var st = document.createElement('style'); st.textContent = '#p-funnel .fu,#p-channels .fu{margin:0}#p-scoreboard{padding:0}'; document.head.appendChild(st);
@@ -710,6 +711,7 @@ document.querySelectorAll('.tab').forEach(function (t) {
 })();
 </script>
 <script src="/home-ui.js"></script>
+<script>QualityUI.mount();   // four menu groups, Today, Call quality, Link check, Control room. After home-ui so the groups replace its "More reports" menu.</script>
 <script>document.querySelector('.tab[data-p="ops"]').click();   // the owner lands on the 5-block view</script>
 </body>
 </html>

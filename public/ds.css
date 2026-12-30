@@ -220,3 +220,25 @@ h1, h2, h3, .header-title, .ds-nav-brand { font-family: var(--ds-head); letter-s
 .tier-P1 { background: var(--ds-danger-tint); color: var(--ds-danger); }
 .tier-P2 { background: var(--ds-warn-tint); color: var(--ds-warn-ink); }
 .tier-NEW { background: var(--ds-brand-tint); color: var(--ds-brand-strong); }
+
+/* ---------- console palette and type (2026-12-30) ---------- */
+:root {
+  --ds-bg: #F4F7F5; --ds-surface: #FFFFFF; --ds-surface-2: #EAF0ED; --ds-surface-3: #DCE4E0;
+  --ds-border: #DCE4E0; --ds-border-strong: #C2CFC8; --ds-text: #0C231D;
+  --ds-brand: #0F7A54; --ds-brand-strong: #0C231D; --ds-brand-tint: #DCEFE6;
+  --ds-warn: #B96E12; --ds-warn-ink: #8A520C; --ds-warn-tint: #FBEEDB;
+  --ds-danger: #C22E2E; --ds-danger-tint: #FBE3E3;
+}
+.card, .kpi-card { border: 1px solid var(--ds-border); }
+.mono, .num, time { font-family: var(--ds-mono); }
+/* callback reasons: one tap */
+.why-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.why-chips button { min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--ds-border-strong); background: var(--ds-surface); color: var(--ds-text); font: 600 .875rem 'Inter', system-ui, sans-serif; cursor: pointer; }
+.why-chips button[aria-pressed="true"] { background: var(--ds-brand); border-color: var(--ds-brand); color: #fff; }
+.cb-late td { background: var(--ds-danger-tint); }
+.cb-late-tag { display: inline-block; color: var(--ds-danger); font-size: .75rem; margin-left: 4px; }
+/* outcome buttons in the order: confirm, callback, no answer, risk */
+.xbg [onclick*="'confirmed'"], .btn-group [onclick*="'confirmed'"] { order: -6; }
+.xbg [onclick*="'cancelled'"], .btn-group [onclick*="'cancelled'"] { order: -5; }
+.xbg [onclick*="'callback'"], .btn-group [onclick*="'callback'"] { order: -4; }
+.xbg [onclick*="'dnp'"], .btn-group [onclick*="'dnp'"] { order: -3; }

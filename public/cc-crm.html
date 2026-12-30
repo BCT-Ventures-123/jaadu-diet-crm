@@ -174,7 +174,7 @@
     <div class="modal-body">
       <div id="mMsg" class="msg" style="display:none"></div>
       <div id="mReasonF" style="display:none"><label>Cancel reason *</label><select id="mReason"></select></div>
-      <div id="mCbF" style="display:none"><label>Call back on *</label><input type="datetime-local" id="mCb"></div>
+      <div id="mCbF" style="display:none"><label>Why a callback? *</label><div class="why-chips" id="mWhy"></div><label>Call back on *</label><input type="datetime-local" id="mCb"></div>
       <div id="mAddrF" style="display:none"><label>New address *</label><textarea id="mAddr" placeholder="Enter corrected address…"></textarea></div>
       <div id="mLinkF" style="display:none"><div class="linkbox" id="mLink"></div><div class="sub-text" id="mLinkInfo" style="margin-top:8px"></div></div>
       <div id="mNotesF"><label id="mNotesL">Notes</label><textarea id="mNotes" placeholder="Add any notes…"></textarea></div>
@@ -441,10 +441,11 @@ async function loadCallbacks() {
     var data = await api('/api/cc/callbacks');
     $('countCb').textContent = data.length;
     $('cbBody').innerHTML = data.length ? data.map(function (d) {
-      return '<tr><td><div class="order-id">' + esc(d.order_name) + '</div></td><td>' + esc(d.customer_name || '—') + '</td>' +
+      var late = d.callback_at && Date.now() - new Date(d.callback_at).getTime() > 900000;
+      return '<tr' + (late ? ' class="cb-late"' : '') + '><td><div class="order-id">' + esc(d.order_name) + '</div></td><td>' + esc(d.customer_name || '—') + '</td>' +
         '<td><a href="tel:' + esc(d.customer_phone) + '" data-call="' + esc(d.id) + '" class="phone-link">' + esc(d.customer_phone) + '</a></td>' +
         '<td style="max-width:220px;word-wrap:break-word;font-size:0.75rem">' + esc(d.shipping_address1 || '—') + '<div class="sub-text">' + esc(d.shipping_city || '') + (d.shipping_zip ? ', ' + esc(d.shipping_zip) : '') + '</div></td>' +
-        '<td>₹' + esc(d.total_price) + '</td><td><span class="badge badge-purple">' + esc(fmtDT(d.callback_at)) + '</span></td><td>' + esc(d.callback_note || '') + '</td></tr>';
+        '<td>₹' + esc(d.total_price) + '</td><td><span class="badge badge-purple">' + esc(fmtDT(d.callback_at)) + '</span>' + (late ? ' <b class="cb-late-tag">Overdue</b>' : '') + '</td><td>' + esc(d.callback_note || '') + '</td></tr>';
     }).join('') : '<tr><td colspan="7"><div class="empty-state"><div class="empty-title">No scheduled callbacks</div></div></td></tr>';
   } catch (e) {}
 }
@@ -499,7 +500,7 @@ async function act(id, action) {
   m.style.display = c.msg ? 'block' : 'none'; m.textContent = c.msg || '';
   m.style.background = col[2]; m.style.color = col[0];
   $('mReasonF').style.display = c.reason ? 'block' : 'none'; $('mReason').value = '';
-  $('mCbF').style.display = c.cb ? 'block' : 'none'; $('mCb').value = '';
+  $('mCbF').style.display = c.cb ? 'block' : 'none'; $('mCb').value = ''; if (window.ReasonChips) ReasonChips.render($('mWhy'), META.callback_reasons);
   $('mAddrF').style.display = c.addr ? 'block' : 'none'; $('mAddr').value = '';
   if (action === 'address_fix' && lead) {
     $('mAddr').value = lead.shipping_address1 || '';
@@ -537,6 +538,8 @@ async function submitAct() {
     if (cur.action === 'callback') {
       var v = $('mCb').value; if (!v) throw new Error('Pick a callback date and time');
       body.callback_at = new Date(v).toISOString();
+      body.reason_code = ReasonChips.value($('mWhy'));
+      if (!body.reason_code) throw new Error('Tap why the customer wants a callback');
     }
     if (cur.action === 'address_fix') { body.new_address = $('mAddr').value.trim(); if (!body.new_address) throw new Error('Enter the new address'); }
     if (cur.action === 'escalated' && !notes) throw new Error('Add a note for the escalation');
@@ -587,6 +590,8 @@ async function loadAll() { await Promise.all([loadLeads(), loadCallbacks()]); }
 <script src="/ds-shell.js"></script>
 <script src="/mnc-ui.js"></script>
 <script src="/mywork-ui.js"></script>
+<script src="/coaching-ui.js"></script>
+<script>CoachingUI.mount(document.getElementById('funnelMount'));</script>
 <script>MyWorkUI.mount(document.getElementById('kpiMount'), { tab: '.tab[data-tab="kpi"]' });</script>
 </body>
 </html>
